@@ -16,7 +16,7 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
   - Implement CRUD for `paths`, `whitelist`, `watch_roots`, `tx`, `ops`, `settings`
   - **Accept:** `cargo test` passes for path interning, whitelist check, and `tx`/`ops` creation & state updates
 
-- [ ] **1.2 Filesystem Primitives (`src/fs/`)**
+- [x] **1.2 Filesystem Primitives (`src/fs/`)**
   - Directory scanner (recursive size, item count, junction/symlink detection via reparse points)
   - File lock checker using Windows Restart Manager (`RmStartSession` / `RmRegisterResources` / `RmGetList`)
   - NTFS Junction create / read-target / remove (without requiring Admin)
