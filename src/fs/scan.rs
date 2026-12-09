@@ -62,7 +62,7 @@ pub fn scan_dir(root: &Path) -> io::Result<Vec<DirEntryInfo>> {
     Ok(entries)
 }
 
-fn dir_size_recursive(dir: &Path) -> (u64, u64) {
+pub fn dir_size_recursive(dir: &Path) -> (u64, u64) {
     let mut total_size: u64 = 0;
     let mut total_files: u64 = 0;
     let mut stack = vec![dir.to_path_buf()];
