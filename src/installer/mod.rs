@@ -191,5 +191,10 @@ fn non_empty_env(key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+pub mod runner;
+
+#[allow(unused_imports)]
+pub use runner::{launch_installer, InstallSession};
+
 #[cfg(test)]
 mod tests;

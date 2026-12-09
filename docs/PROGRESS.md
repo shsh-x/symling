@@ -62,7 +62,7 @@ Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules
 ## Phase 3: Install & Watch (Configurable Paths)
 Goal: Launch an installer (`.exe`/`.msi`), watch configurable user/system folders during installation, and let the user Move+Link or Whitelist newly created folders after completion.
 
-- [ ] **3.1 Install & Watch Backend (`src/installer/` + `src/db/`)**
+- [x] **3.1 Install & Watch Backend (`src/installer/` + `src/db/`)**
   - Store configurable install-watch root paths in `settings` (defaults: `APPDATA`, `LOCALAPPDATA`, `LocalLow`, `Documents`, `ProgramData`)
   - Launch `.exe` or `.msi` (`msiexec /i`), track process exit + support manual "Finish & Review"
   - Diff/collect newly created or modified top-level folders across configured roots
