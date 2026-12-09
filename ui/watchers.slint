@@ -1,0 +1,457 @@
+import { Button, CheckBox, ComboBox, LineEdit, Palette, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct WatchRootItem {
+    id: int,
+    path: string,
+    enabled: bool,
+    is-active: bool,
+    mode-text: string,
+}
+
+export struct SortRuleItem {
+    id: int,
+    name: string,
+    root-id: int,
+    root-path: string,
+    priority: int,
+    match-kind-text: string,
+    pattern: string,
+    target-dir: string,
+    action-kind-text: string,
+    enabled: bool,
+}
+
+component WatchRootRow inherits Rectangle {
+    in property <WatchRootItem> item;
+    in property <bool> busy: false;
+
+    callback toggle-enabled(bool);
+    callback toggle-mode(bool);
+    callback remove-requested();
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.path;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.mode-text + (root.item.enabled ? " • Enabled" : " • Disabled");
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 10px;
+            alignment: end;
+
+            CheckBox {
+                text: "Enabled";
+                checked: root.item.enabled;
+                enabled: !root.busy;
+                toggled => {
+                    root.toggle-enabled(self.checked);
+                }
+            }
+
+            Switch {
+                text: root.item.is-active ? "Active" : "Manual";
+                checked: root.item.is-active;
+                enabled: !root.busy;
+                toggled => {
+                    root.toggle-mode(self.checked);
+                }
+            }
+
+            Button {
+                text: "Remove";
+                enabled: !root.busy;
+                clicked => {
+                    root.remove-requested();
+                }
+            }
+        }
+    }
+}
+
+component SortRuleRow inherits Rectangle {
+    in property <SortRuleItem> item;
+    in property <bool> busy: false;
+
+    callback toggle-enabled(bool);
+    callback remove-requested();
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: root.item.name;
+                    font-family: Theme.font-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "Priority " + root.item.priority;
+                    font-family: Theme.font-text;
+                    font-size: 11.5px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.item.root-path + " • " + root.item.match-kind-text + ": " + root.item.pattern;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.item.action-kind-text + " -> " + root.item.target-dir;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 10px;
+            alignment: end;
+
+            Switch {
+                text: root.item.enabled ? "On" : "Off";
+                checked: root.item.enabled;
+                enabled: !root.busy;
+                toggled => {
+                    root.toggle-enabled(self.checked);
+                }
+            }
+
+            Button {
+                text: "Remove";
+                enabled: !root.busy;
+                clicked => {
+                    root.remove-requested();
+                }
+            }
+        }
+    }
+}
+
+export component WatchersView inherits VerticalLayout {
+    in property <[WatchRootItem]> watch-roots: [];
+    in property <[string]> watch-root-labels: [];
+    in property <[SortRuleItem]> sort-rules: [];
+    in property <bool> is-busy: false;
+    in-out property <string> status-message: "";
+
+    in-out property <string> new-root-path: "";
+    in-out property <bool> new-root-active: true;
+
+    in-out property <string> new-rule-name: "";
+    in-out property <int> new-rule-root-index: 0;
+    in-out property <int> new-rule-match-index: 0;
+    in-out property <string> new-rule-pattern: "";
+    in-out property <string> new-rule-target-dir: "";
+    in-out property <int> new-rule-action-index: 0;
+    in-out property <string> new-rule-priority: "100";
+
+    callback add-watch-root(string, bool);
+    callback toggle-watch-root-enabled(int, bool);
+    callback toggle-watch-root-mode(int, bool);
+    callback remove-watch-root(int);
+
+    callback add-sort-rule(string, int, int, string, string, int, string);
+    callback toggle-sort-rule-enabled(int, bool);
+    callback remove-sort-rule(int);
+    callback run-rules-now();
+
+    spacing: 16px;
+    alignment: start;
+
+    if root.status-message != "": Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+
+            Text {
+                text: root.status-message;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Section 1: Watched Folders
+    Text {
+        text: "Watched Folders";
+        font-family: Theme.font-display;
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "Add folder to monitor or sort manually";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                LineEdit {
+                    text <=> root.new-root-path;
+                    placeholder-text: "C:\\Users\\Name\\Downloads";
+                    horizontal-stretch: 1;
+                    enabled: !root.is-busy;
+                }
+
+                CheckBox {
+                    text: "Active Watcher";
+                    checked <=> root.new-root-active;
+                    enabled: !root.is-busy;
+                }
+
+                Button {
+                    text: "Add Folder";
+                    primary: true;
+                    enabled: !root.is-busy;
+                    clicked => {
+                        root.add-watch-root(root.new-root-path, root.new-root-active);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.watch-roots.length == 0: Text {
+        text: "No watched folders configured yet.";
+        font-family: Theme.font-text;
+        font-size: 12.5px;
+        color: Theme.text-secondary;
+    }
+
+    for wr in root.watch-roots: WatchRootRow {
+        item: wr;
+        busy: root.is-busy;
+        toggle-enabled(checked) => {
+            root.toggle-watch-root-enabled(wr.id, checked);
+        }
+        toggle-mode(active) => {
+            root.toggle-watch-root-mode(wr.id, active);
+        }
+        remove-requested => {
+            root.remove-watch-root(wr.id);
+        }
+    }
+
+    // Section 2: Auto-Sort Rules
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: space-between;
+
+        Text {
+            text: "Auto-Sort Rules";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+
+        Button {
+            text: "Run Rules Now";
+            primary: true;
+            enabled: !root.is-busy;
+            clicked => {
+                root.run-rules-now();
+            }
+        }
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "Add auto-sort rule";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                LineEdit {
+                    text <=> root.new-rule-name;
+                    placeholder-text: "Rule name (e.g. Move Large ISOs)";
+                    horizontal-stretch: 1;
+                    enabled: !root.is-busy;
+                }
+
+                ComboBox {
+                    model: root.watch-root-labels;
+                    current-index <=> root.new-rule-root-index;
+                    horizontal-stretch: 1;
+                    enabled: !root.is-busy && root.watch-root-labels.length > 0;
+                }
+
+                LineEdit {
+                    text <=> root.new-rule-priority;
+                    placeholder-text: "Priority";
+                    width: 84px;
+                    enabled: !root.is-busy;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                ComboBox {
+                    model: ["Folder Glob", "File Extension", "Size > MB"];
+                    current-index <=> root.new-rule-match-index;
+                    width: 150px;
+                    enabled: !root.is-busy;
+                }
+
+                LineEdit {
+                    text <=> root.new-rule-pattern;
+                    placeholder-text: "Pattern (e.g. *Cache*, iso, 500)";
+                    horizontal-stretch: 1;
+                    enabled: !root.is-busy;
+                }
+
+                ComboBox {
+                    model: ["Move & Link", "Move Only"];
+                    current-index <=> root.new-rule-action-index;
+                    width: 140px;
+                    enabled: !root.is-busy;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                LineEdit {
+                    text <=> root.new-rule-target-dir;
+                    placeholder-text: "Target directory (e.g. D:\\SymlingStore\\Sorted)";
+                    horizontal-stretch: 1;
+                    enabled: !root.is-busy;
+                }
+
+                Button {
+                    text: "Add Rule";
+                    primary: true;
+                    enabled: !root.is-busy && root.watch-root-labels.length > 0;
+                    clicked => {
+                        root.add-sort-rule(
+                            root.new-rule-name,
+                            root.new-rule-root-index,
+                            root.new-rule-match-index,
+                            root.new-rule-pattern,
+                            root.new-rule-target-dir,
+                            root.new-rule-action-index,
+                            root.new-rule-priority,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if root.sort-rules.length == 0: Text {
+        text: "No auto-sort rules configured yet.";
+        font-family: Theme.font-text;
+        font-size: 12.5px;
+        color: Theme.text-secondary;
+    }
+
+    for rule in root.sort-rules: SortRuleRow {
+        item: rule;
+        busy: root.is-busy;
+        toggle-enabled(checked) => {
+            root.toggle-sort-rule-enabled(rule.id, checked);
+        }
+        remove-requested => {
+            root.remove-sort-rule(rule.id);
+        }
+    }
+}

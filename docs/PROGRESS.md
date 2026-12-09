@@ -53,8 +53,8 @@ Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules
   - Directory monitoring with debounce (1-2s) and `SuppressionSet` to prevent self-trigger loops
   - **Accept:** `cargo test` passes for debounced event handling without self-loop
 
-- [ ] **2.3 UI: `Watchers` page**
-  - Manage `watch_roots` and `sort_rules`, toggle active watching
+- [x] **2.3 UI: `Watchers` page**
+  - Manage `watch_roots` and `sort_rules`, toggle active watching, run rules manually
   - **Accept:** `cargo check` / `cargo build` passes + visual check
 
 ---

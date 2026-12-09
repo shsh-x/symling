@@ -6,8 +6,9 @@ import { DiskInfo, DisksView } from "disks.slint";
 import { OverviewView, TxSummaryItem } from "overview.slint";
 import { SymlinkFolderItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
+import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 
-export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem }
+export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -80,6 +81,22 @@ export component AppWindow inherits Window {
     in-out property <string> settings-app-version: "";
     in-out property <string> settings-status-message: "";
 
+    // Watchers state
+    in-out property <[WatchRootItem]> watchers-roots: [];
+    in-out property <[string]> watchers-root-labels: [];
+    in-out property <[SortRuleItem]> watchers-rules: [];
+    in-out property <bool> watchers-is-busy: false;
+    in-out property <string> watchers-status-message: "";
+    in-out property <string> watchers-new-root-path: "";
+    in-out property <bool> watchers-new-root-active: true;
+    in-out property <string> watchers-new-rule-name: "";
+    in-out property <int> watchers-new-rule-root-index: 0;
+    in-out property <int> watchers-new-rule-match-index: 0;
+    in-out property <string> watchers-new-rule-pattern: "";
+    in-out property <string> watchers-new-rule-target-dir: "";
+    in-out property <int> watchers-new-rule-action-index: 0;
+    in-out property <string> watchers-new-rule-priority: "100";
+
     callback request-drag();
     callback request-minimize();
     callback request-toggle-maximize();
@@ -90,6 +107,14 @@ export component AppWindow inherits Window {
     callback move-and-link-requested(string, string);
     callback toggle-whitelist-requested(string, bool);
     callback save-default-target-dir(string);
+    callback add-watch-root-requested(string, bool);
+    callback toggle-watch-root-enabled-requested(int, bool);
+    callback toggle-watch-root-mode-requested(int, bool);
+    callback remove-watch-root-requested(int);
+    callback add-sort-rule-requested(string, int, int, string, string, int, string);
+    callback toggle-sort-rule-enabled-requested(int, bool);
+    callback remove-sort-rule-requested(int);
+    callback run-rules-now-requested();
 
     title: "Symling";
     no-frame: true;
@@ -161,11 +186,31 @@ export component AppWindow inherits Window {
                                 open-symlinks-requested => { nav.active-index = 2; }
                             }
 
-                            if nav.active-index == 1: Text {
-                                text: "Watchers — coming in Phase 2.";
-                                font-family: Theme.font-text;
-                                font-size: 14px;
-                                color: Theme.text-secondary;
+                            if nav.active-index == 1: WatchersView {
+                                watch-roots: root.watchers-roots;
+                                watch-root-labels: root.watchers-root-labels;
+                                sort-rules: root.watchers-rules;
+                                is-busy: root.watchers-is-busy;
+                                status-message <=> root.watchers-status-message;
+                                new-root-path <=> root.watchers-new-root-path;
+                                new-root-active <=> root.watchers-new-root-active;
+                                new-rule-name <=> root.watchers-new-rule-name;
+                                new-rule-root-index <=> root.watchers-new-rule-root-index;
+                                new-rule-match-index <=> root.watchers-new-rule-match-index;
+                                new-rule-pattern <=> root.watchers-new-rule-pattern;
+                                new-rule-target-dir <=> root.watchers-new-rule-target-dir;
+                                new-rule-action-index <=> root.watchers-new-rule-action-index;
+                                new-rule-priority <=> root.watchers-new-rule-priority;
+                                add-watch-root(path, active) => { root.add-watch-root-requested(path, active); }
+                                toggle-watch-root-enabled(id, enabled) => { root.toggle-watch-root-enabled-requested(id, enabled); }
+                                toggle-watch-root-mode(id, active) => { root.toggle-watch-root-mode-requested(id, active); }
+                                remove-watch-root(id) => { root.remove-watch-root-requested(id); }
+                                add-sort-rule(name, root-idx, match-idx, pat, target, action-idx, prio) => {
+                                    root.add-sort-rule-requested(name, root-idx, match-idx, pat, target, action-idx, prio);
+                                }
+                                toggle-sort-rule-enabled(id, enabled) => { root.toggle-sort-rule-enabled-requested(id, enabled); }
+                                remove-sort-rule(id) => { root.remove-sort-rule-requested(id); }
+                                run-rules-now => { root.run-rules-now-requested(); }
                             }
 
                             if nav.active-index == 2: SymlinksView {

@@ -225,7 +225,7 @@ fn flush_ready(
     let now = Instant::now();
     let ready_keys: Vec<String> = pending
         .iter()
-        .filter_map(|(k, (_, deadline))| (*deadline <= now).then(|| k.clone()))
+        .filter(|(_, (_, deadline))| *deadline <= now).map(|(k, _)| k.clone())
         .collect();
 
     for key in ready_keys {
