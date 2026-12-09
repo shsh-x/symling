@@ -2,6 +2,7 @@
 
 mod db;
 mod disks;
+mod engine;
 mod fs;
 mod win11;
 

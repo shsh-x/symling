@@ -23,7 +23,7 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
   - Safe cross-drive `copy_dir_verified`
   - **Accept:** `cargo test` passes on `tempfile` dirs (scan, create/read/remove junction, copy+verify)
 
-- [ ] **1.3 Saga Engine & Rollback (`src/engine/`)**
+- [x] **1.3 Saga Engine & Rollback (`src/engine/`)**
   - `MovePlan` builder (checks whitelist + lock status before touching disk)
   - Saga executor: `CopyDir -> VerifyCopy -> RenameBackup -> CreateJunction -> RemoveBackup`
   - `undo_last_tx()` and recovery of interrupted `Pending` transactions
