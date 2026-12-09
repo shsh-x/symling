@@ -1,0 +1,162 @@
+import { Theme } from "theme.slint";
+
+component CaptionButton inherits Rectangle {
+    in property <bool> is-close: false;
+    in property <bool> is-hover: false;
+    in property <bool> is-pressed: false;
+    callback clicked;
+
+    width: 46px;
+    height: 100%;
+    background: (is-pressed || touch.pressed)
+        ? (is-close ? Theme.close-pressed : Theme.caption-pressed)
+        : ((is-hover || touch.has-hover) ? (is-close ? Theme.close-hover : Theme.caption-hover) : transparent);
+
+    animate background { duration: 60ms; }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    @children
+}
+
+export component TitleBar inherits Rectangle {
+    in property <bool> is-maximized: false;
+    in property <bool> is-active: true;
+    in property <bool> min-hover: false;
+    in property <bool> min-pressed: false;
+    in property <bool> max-hover: false;
+    in property <bool> max-pressed: false;
+    in property <bool> close-hover: false;
+    in property <bool> close-pressed: false;
+    callback start-drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+
+    private property <color> fg: root.is-active ? Theme.text-primary : Theme.text-tertiary;
+
+    height: 36px;
+    background: transparent;
+
+    // Drag & double-click area
+    TouchArea {
+        moved => {
+            if (self.pressed) {
+                root.start-drag();
+            }
+        }
+        double-clicked => {
+            root.toggle-maximize();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        alignment: space-between;
+
+        // Left: App Icon + Title
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            // Minimalist Symling link icon
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Theme.accent;
+
+                Path {
+                    width: 10px;
+                    height: 10px;
+                    x: 3px;
+                    y: 3px;
+                    fill: transparent;
+                    stroke: Theme.is-dark ? #111111 : #ffffff;
+                    stroke-width: 1.6px;
+                    commands: "M 2 5 L 8 5 M 5 2 L 8 5 L 5 8";
+                }
+            }
+
+            Text {
+                text: "Symling";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                font-weight: 400;
+                color: root.fg;
+                vertical-alignment: center;
+            }
+        }
+
+        // Right: Win11 Caption Buttons (flush to right edge)
+        HorizontalLayout {
+            // Minimize
+            CaptionButton {
+                is-hover: root.min-hover;
+                is-pressed: root.min-pressed;
+                clicked => { root.minimize(); }
+                Rectangle {
+                    width: 10px;
+                    height: 1px;
+                    background: root.fg;
+                }
+            }
+
+            // Maximize / Restore
+            CaptionButton {
+                is-hover: root.max-hover;
+                is-pressed: root.max-pressed;
+                clicked => { root.toggle-maximize(); }
+                if !root.is-maximized: Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-width: 1px;
+                    border-color: root.fg;
+                    border-radius: 1.5px;
+                }
+                if root.is-maximized: Path {
+                    width: 10px;
+                    height: 10px;
+                    stroke: root.fg;
+                    stroke-width: 1px;
+                    fill: transparent;
+
+                    MoveTo { x: 1.5; y: 2; }
+                    LineTo { x: 6.5; y: 2; }
+                    QuadraticTo { control-x: 8; control-y: 2; x: 8; y: 3.5; }
+                    LineTo { x: 8; y: 8.5; }
+                    QuadraticTo { control-x: 8; control-y: 10; x: 6.5; y: 10; }
+                    LineTo { x: 1.5; y: 10; }
+                    QuadraticTo { control-x: 0; control-y: 10; x: 0; y: 8.5; }
+                    LineTo { x: 0; y: 3.5; }
+                    QuadraticTo { control-x: 0; control-y: 2; x: 1.5; y: 2; }
+
+                    MoveTo { x: 2.5; y: 0; }
+                    LineTo { x: 8.5; y: 0; }
+                    QuadraticTo { control-x: 10; control-y: 0; x: 10; y: 1.5; }
+                    LineTo { x: 10; y: 7.5; }
+                }
+            }
+
+            // Close
+            close-btn := CaptionButton {
+                is-close: true;
+                is-hover: root.close-hover;
+                is-pressed: root.close-pressed;
+                clicked => { root.close(); }
+                Path {
+                    width: 10px;
+                    height: 10px;
+                    stroke: (root.close-hover || root.close-pressed || parent.background == Theme.close-hover || parent.background == Theme.close-pressed)
+                        ? #ffffff
+                        : root.fg;
+                    stroke-width: 1.1px;
+                    commands: "M 0 0 L 10 10 M 10 0 L 0 10";
+                }
+            }
+        }
+    }
+}

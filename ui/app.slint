@@ -1,0 +1,136 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TitleBar } from "titlebar.slint";
+import { NavBar } from "navbar.slint";
+import { DiskInfo, DisksView } from "disks.slint";
+
+export { Theme, DiskInfo }
+
+component PageHeader inherits Rectangle {
+    in property <string> title;
+
+    height: 52px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 20px;
+        alignment: space-between;
+
+        Text {
+            text: root.title;
+            font-family: Theme.font-display;
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+
+        // Right-aligned slot for page action buttons
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            @children
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: Theme.content-border;
+    }
+}
+
+export component AppWindow inherits Window {
+    in-out property <bool> is-maximized: false;
+    in-out property <bool> is-active: true;
+    in-out property <bool> titlebar-min-hover: false;
+    in-out property <bool> titlebar-min-pressed: false;
+    in-out property <bool> titlebar-max-hover: false;
+    in-out property <bool> titlebar-max-pressed: false;
+    in-out property <bool> titlebar-close-hover: false;
+    in-out property <bool> titlebar-close-pressed: false;
+    in-out property <[DiskInfo]> disks: [];
+
+    callback request-drag();
+    callback request-minimize();
+    callback request-toggle-maximize();
+    callback request-close();
+
+    title: "Symling";
+    no-frame: true;
+    background: transparent;
+    min-width: 900px;
+    min-height: 600px;
+    preferred-width: 1100px;
+    preferred-height: 700px;
+
+    // Outer window border (Win11 1px stroke)
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.window-border;
+
+        VerticalLayout {
+        TitleBar {
+            is-maximized: root.is-maximized;
+            is-active: root.is-active;
+            min-hover: root.titlebar-min-hover;
+            min-pressed: root.titlebar-min-pressed;
+            max-hover: root.titlebar-max-hover;
+            max-pressed: root.titlebar-max-pressed;
+            close-hover: root.titlebar-close-hover;
+            close-pressed: root.titlebar-close-pressed;
+            start-drag => { root.request-drag(); }
+            minimize => { root.request-minimize(); }
+            toggle-maximize => { root.request-toggle-maximize(); }
+            close => { root.request-close(); }
+        }
+
+        HorizontalLayout {
+            nav := NavBar {}
+
+            // Elevated content sheet over Mica backdrop
+            Rectangle {
+                background: Theme.content-bg;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-top-left-radius: 8px;
+                clip: true;
+
+                VerticalLayout {
+                    PageHeader {
+                        title: nav.active-index == 0 ? "Overview"
+                            : nav.active-index == 1 ? "Watchers"
+                            : nav.active-index == 2 ? "Symlinks"
+                            : nav.active-index == 3 ? "Disks"
+                            : "Settings";
+                    }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 16px;
+                            alignment: start;
+
+                            if nav.active-index != 3: Text {
+                                text: "Symling workspace — WinUI 3 / Mica base ready.";
+                                font-family: Theme.font-text;
+                                font-size: 14px;
+                                color: Theme.text-secondary;
+                            }
+
+                            if nav.active-index == 3: DisksView {
+                                disks: root.disks;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

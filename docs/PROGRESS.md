@@ -1,0 +1,62 @@
+# Symling — Development Progress
+
+## Phase 0: Window & Shell Base (Done)
+- [x] Win11 Mica backdrop + custom titlebar + CBT hook (`src/win11.rs`, `ui/titlebar.slint`)
+- [x] Navigation sidebar + fixed `PageHeader` (`ui/navbar.slint`, `ui/app.slint`)
+- [x] `Disks` page with live Windows drive enumeration & `ProgressIndicator` (`src/disks.rs`, `ui/disks.slint`)
+
+---
+
+## Phase 1: Core & AppData MVP
+Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another drive with NTFS Junctions, and roll back via compact Saga journal.
+
+- [ ] **1.1 Database Layer (`src/db/`)**
+  - Add `rusqlite` (bundled) to `Cargo.toml`
+  - Implement schema initialization from `docs/SCHEMA.sql` (WAL mode)
+  - Implement CRUD for `paths`, `whitelist`, `watch_roots`, `tx`, `ops`, `settings`
+  - **Accept:** `cargo test` passes for path interning, whitelist check, and `tx`/`ops` creation & state updates
+
+- [ ] **1.2 Filesystem Primitives (`src/fs/`)**
+  - Directory scanner (recursive size, item count, junction/symlink detection via reparse points)
+  - File lock checker using Windows Restart Manager (`RmStartSession` / `RmRegisterResources` / `RmGetList`)
+  - NTFS Junction create / read-target / remove (without requiring Admin)
+  - Safe cross-drive `copy_dir_verified`
+  - **Accept:** `cargo test` passes on `tempfile` dirs (scan, create/read/remove junction, copy+verify)
+
+- [ ] **1.3 Saga Engine & Rollback (`src/engine/`)**
+  - `MovePlan` builder (checks whitelist + lock status before touching disk)
+  - Saga executor: `CopyDir -> VerifyCopy -> RenameBackup -> CreateJunction -> RemoveBackup`
+  - `undo_last_tx()` and recovery of interrupted `Pending` transactions
+  - **Accept:** `cargo test` passes for full move + junction + undo, and simulated failure rollback
+
+- [ ] **1.4 UI: `Overview`, `Symlinks`, `Settings` + `--demo` mode**
+  - Wire `Symlinks` page (scan `AppData`, show folders, move/link action, add/remove whitelist)
+  - Wire `Overview` (summary stats + recent compact journal / Undo button)
+  - Add `--demo` flag for testing extreme UI states (long paths, 0%/100%, errors)
+  - **Accept:** `cargo check` / `cargo build` passes + visual check in app
+
+---
+
+## Phase 2: Watchers & Auto-Sort Rules
+Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules.
+
+- [ ] **2.1 Rules CRUD (`src/db/`) & Rule Matcher (`src/engine/`)**
+  - **Accept:** `cargo test` passes for priority ordering, glob/ext/size matching, whitelist override
+
+- [ ] **2.2 Background Watcher (`src/watcher/`)**
+  - Directory monitoring with debounce (1-2s) and `SuppressionSet` to prevent self-trigger loops
+  - **Accept:** `cargo test` passes for debounced event handling without self-loop
+
+- [ ] **2.3 UI: `Watchers` page**
+  - Manage `watch_roots` and `sort_rules`, toggle active watching
+  - **Accept:** `cargo check` / `cargo build` passes + visual check
+
+---
+
+## Phase 3: Sandbox Installer (Zero Double-Write)
+Goal: Run installers isolated on a secondary SSD so `C:` gets zero writes, then classify created folders.
+
+- [ ] **3.1 `SandboxProvider` trait & `SandboxieProvider` (`src/sandbox/`)**
+  - Configure `Sandboxie.ini` (`FileRootPath` on target SSD), launch `Start.exe /box:... /wait`
+  - Scan sandbox `AppData` diff and present Move+Link / Move / Whitelist choices
+  - **Accept:** Unit tests for ini generation & sandbox diff scanning + manual test with an installer

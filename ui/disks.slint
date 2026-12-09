@@ -1,0 +1,133 @@
+import { ProgressIndicator, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct DiskInfo {
+    letter: string,
+    name: string,
+    drive-type: string,
+    filesystem: string,
+    used-text: string,
+    total-text: string,
+    free-text: string,
+    usage-ratio: float,
+    usage-percent: string,
+    has-space: bool,
+}
+
+component DiskCard inherits Rectangle {
+    in property <DiskInfo> disk;
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        // Top row: Icon + Name (Letter) + Drive type / FS badge
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+
+                // Drive icon container
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 6px;
+                    background: Theme.is-dark ? #ffffff0d : #00000008;
+
+                    Path {
+                        width: 18px;
+                        height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        fill: transparent;
+                        stroke: Theme.accent;
+                        stroke-width: 1.5px;
+                        commands: "M 2 5 L 16 5 L 16 13 L 2 13 Z M 2 10 L 16 10 M 12.5 11.5 L 13.5 11.5";
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    Text {
+                        text: root.disk.name + " (" + root.disk.letter + ")";
+                        font-family: Theme.font-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: root.disk.filesystem != ""
+                            ? (root.disk.drive-type + " · " + root.disk.filesystem)
+                            : root.disk.drive-type;
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                    }
+                }
+            }
+
+            if root.disk.has-space: Text {
+                text: root.disk.usage-percent;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
+            }
+        }
+
+        // Progress bar (WinUI 3 / Fluent ProgressIndicator)
+        if root.disk.has-space: ProgressIndicator {
+            width: 100%;
+            progress: root.disk.usage-ratio;
+        }
+
+        // Bottom row: Used / Total / Free
+        if root.disk.has-space: HorizontalLayout {
+            alignment: space-between;
+
+            Text {
+                text: root.disk.used-text + " used of " + root.disk.total-text;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+            }
+
+            Text {
+                text: root.disk.free-text;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+            }
+        }
+
+        if !root.disk.has-space: Text {
+            text: root.disk.free-text;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-tertiary;
+        }
+    }
+}
+
+export component DisksView inherits VerticalLayout {
+    in property <[DiskInfo]> disks: [];
+
+    spacing: 10px;
+    alignment: start;
+
+    for d in root.disks: DiskCard {
+        disk: d;
+    }
+}

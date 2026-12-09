@@ -1,0 +1,85 @@
+-- Symling SQLite Schema (Single Source of Truth)
+-- Recommended connection PRAGMAs:
+--   PRAGMA journal_mode = WAL;
+--   PRAGMA synchronous = NORMAL;
+--   PRAGMA foreign_keys = ON;
+
+-- 1. Interned filesystem paths (avoids duplicating long Windows paths in logs/rules)
+CREATE TABLE IF NOT EXISTS paths (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    path       TEXT NOT NULL UNIQUE,   -- Normalized Windows path (e.g. C:\Users\...\AppData\Roaming\Foo)
+    created_at INTEGER NOT NULL        -- Unix timestamp (seconds)
+);
+
+-- 2. Whitelist: folders/patterns that MUST remain physically on source drive (never moved/linked)
+CREATE TABLE IF NOT EXISTS whitelist (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    path_id    INTEGER NOT NULL REFERENCES paths(id) ON DELETE CASCADE,
+    recursive  INTEGER NOT NULL DEFAULT 1, -- 1 = protect subpaths too, 0 = exact path only
+    reason     TEXT NOT NULL DEFAULT '',   -- Optional user/auto note (e.g. "App breaks on junction")
+    created_at INTEGER NOT NULL,
+    UNIQUE(path_id)
+);
+
+-- 3. Tracked root folders (AppData\Roaming, AppData\Local, or any user-selected folder)
+CREATE TABLE IF NOT EXISTS watch_roots (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    path_id    INTEGER NOT NULL REFERENCES paths(id) ON DELETE CASCADE,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    mode       INTEGER NOT NULL DEFAULT 0, -- 0 = manual scan only, 1 = active background watcher
+    created_at INTEGER NOT NULL,
+    UNIQUE(path_id)
+);
+
+-- 4. Auto-sort / move rules
+CREATE TABLE IF NOT EXISTS sort_rules (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    root_id      INTEGER NOT NULL REFERENCES watch_roots(id) ON DELETE CASCADE,
+    priority     INTEGER NOT NULL DEFAULT 100, -- Lower number = evaluated first
+    match_kind   INTEGER NOT NULL,             -- 0 = folder_name_glob, 1 = file_ext, 2 = size_gt_mb
+    pattern      TEXT NOT NULL,                -- e.g. "*.log", "Cache*", "500"
+    target_dir   TEXT NOT NULL,                -- Destination base directory (e.g. D:\SymlingStore\Caches)
+    action_kind  INTEGER NOT NULL DEFAULT 0,   -- 0 = move + create junction, 1 = move only (no link)
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   INTEGER NOT NULL
+);
+
+-- 5. Compact Saga Transaction Journal (for fast, reliable rollback)
+-- status codes: 0 = Pending, 1 = Committed, 2 = RolledBack, 3 = Failed
+-- kind codes:   0 = MoveAndLink, 1 = MoveOnly, 2 = RestoreLink, 3 = AutoSort
+CREATE TABLE IF NOT EXISTS tx (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         INTEGER NOT NULL,       -- Unix timestamp (seconds)
+    kind       INTEGER NOT NULL,
+    status     INTEGER NOT NULL DEFAULT 0
+);
+
+-- 6. Individual atomic steps inside a transaction (integer opcodes for speed & compactness)
+-- op codes:
+--   1 = CopyDir         (src -> dst)
+--   2 = VerifyCopy      (src == dst)
+--   3 = RenameBackup    (src -> dst_tmp)
+--   4 = CreateJunction  (src -> target)
+--   5 = CreateSymlink   (src -> target)
+--   6 = RemoveBackup    (src_tmp)
+--   7 = RemoveJunction  (src)
+--   8 = MoveBack        (dst -> src)
+-- state codes: 0 = Pending, 1 = Done, 2 = Reverted, 3 = Failed
+CREATE TABLE IF NOT EXISTS ops (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    tx_id      INTEGER NOT NULL REFERENCES tx(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,       -- Step order within tx (0, 1, 2...)
+    op         INTEGER NOT NULL,
+    src_id     INTEGER REFERENCES paths(id),
+    dst_id     INTEGER REFERENCES paths(id),
+    state      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_ops_tx_seq ON ops(tx_id, seq);
+
+-- 7. App settings (key-value)
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

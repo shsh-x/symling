@@ -1,0 +1,44 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+# Note: Cargo.lock is intentionally tracked for reproducible binary builds.
+
+# SQLite (WAL mode creates -wal and -shm files; see docs/SCHEMA.sql)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Sandboxie / Runtime / Temp files
+Sandboxie.ini
+*.tmp
+*.bak
+*.log
+*.dmp
+
+# Windows OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# IDEs & Editors
+.vscode/
+.idea/
+*.iml
+.vs/
+*.suo
+*.user
+*.swp
+*~
+
+# Environment / Local overrides
+.env
+.env.*

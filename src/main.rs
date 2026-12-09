@@ -1,0 +1,141 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod disks;
+mod win11;
+
+use slint::winit_030::WinitWindowAccessor;
+use slint::{ModelRc, VecModel};
+use std::rc::Rc;
+
+slint::include_modules!();
+
+fn main() -> Result<(), slint::PlatformError> {
+    let ui = AppWindow::new()?;
+    let is_dark = ui.global::<Theme>().get_is_dark();
+
+    let disk_items: Vec<DiskInfo> = disks::list_disks()
+        .into_iter()
+        .map(|d| DiskInfo {
+            letter: d.letter.into(),
+            name: d.name.into(),
+            drive_type: d.drive_type.into(),
+            filesystem: d.filesystem.into(),
+            used_text: d.used_text.into(),
+            total_text: d.total_text.into(),
+            free_text: d.free_text.into(),
+            usage_ratio: d.usage_ratio,
+            usage_percent: d.usage_percent.into(),
+            has_space: d.has_space,
+        })
+        .collect();
+    ui.set_disks(ModelRc::from(Rc::new(VecModel::from(disk_items))));
+
+    let ui_active = ui.as_weak();
+    let ui_max = ui.as_weak();
+    let ui_hover = ui.as_weak();
+    let ui_pressed = ui.as_weak();
+    let ui_min = ui.as_weak();
+    let ui_toggle_max = ui.as_weak();
+    let ui_close = ui.as_weak();
+
+    let _hook = win11::CbtHookGuard::install(
+        is_dark,
+        win11::Win11Callbacks {
+            on_active: Box::new(move |active| {
+                let _ = ui_active.upgrade_in_event_loop(move |ui| {
+                    if ui.get_is_active() != active {
+                        ui.set_is_active(active);
+                    }
+                });
+            }),
+            on_maximized: Box::new(move |is_max| {
+                let _ = ui_max.upgrade_in_event_loop(move |ui| {
+                    if ui.get_is_maximized() != is_max {
+                        ui.set_is_maximized(is_max);
+                    }
+                });
+            }),
+            on_hover: Box::new(move |min, max, close| {
+                let _ = ui_hover.upgrade_in_event_loop(move |ui| {
+                    if ui.get_titlebar_min_hover() != min {
+                        ui.set_titlebar_min_hover(min);
+                    }
+                    if ui.get_titlebar_max_hover() != max {
+                        ui.set_titlebar_max_hover(max);
+                    }
+                    if ui.get_titlebar_close_hover() != close {
+                        ui.set_titlebar_close_hover(close);
+                    }
+                });
+            }),
+            on_pressed: Box::new(move |min, max, close| {
+                let _ = ui_pressed.upgrade_in_event_loop(move |ui| {
+                    if ui.get_titlebar_min_pressed() != min {
+                        ui.set_titlebar_min_pressed(min);
+                    }
+                    if ui.get_titlebar_max_pressed() != max {
+                        ui.set_titlebar_max_pressed(max);
+                    }
+                    if ui.get_titlebar_close_pressed() != close {
+                        ui.set_titlebar_close_pressed(close);
+                    }
+                });
+            }),
+            on_minimize: Box::new(move || {
+                let _ = ui_min.upgrade_in_event_loop(|ui| {
+                    ui.window().with_winit_window(|winit_win| {
+                        winit_win.set_minimized(true);
+                    });
+                });
+            }),
+            on_toggle_maximize: Box::new(move || {
+                let _ = ui_toggle_max.upgrade_in_event_loop(|ui| {
+                    ui.window().with_winit_window(|winit_win| {
+                        winit_win.set_maximized(!winit_win.is_maximized());
+                    });
+                });
+            }),
+            on_close: Box::new(move || {
+                let _ = ui_close.upgrade_in_event_loop(|ui| {
+                    let _ = ui.hide();
+                });
+            }),
+        },
+    );
+
+    let ui_weak = ui.as_weak();
+    ui.on_request_drag(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.window().with_winit_window(|winit_win| {
+                let _ = winit_win.drag_window();
+            });
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_request_minimize(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.window().with_winit_window(|winit_win| {
+                winit_win.set_minimized(true);
+            });
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_request_toggle_maximize(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.window().with_winit_window(|winit_win| {
+                winit_win.set_maximized(!winit_win.is_maximized());
+            });
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_request_close(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            let _ = ui.hide();
+        }
+    });
+
+    ui.run()
+}
