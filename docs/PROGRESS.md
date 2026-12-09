@@ -29,11 +29,14 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
   - `undo_last_tx()` and recovery of interrupted `Pending` transactions
   - **Accept:** `cargo test` passes for full move + junction + undo, and simulated failure rollback
 
-- [ ] **1.4 UI: `Overview`, `Symlinks`, `Settings` + `--demo` mode**
+- [x] **1.4a UI: `Overview`, `Symlinks`, `Settings` + `--demo` mode**
   - [x] Wire `Symlinks` page (scan `AppData`, show folders, move/link action, add/remove whitelist)
   - [x] Wire `Overview` (summary stats + recent compact journal / Undo button)
   - [x] Add `--demo` flag for testing extreme UI states (long paths, 0%/100%, errors)
-  - [ ] Wire `Settings` page
+  - **Accept:** `cargo check` / `cargo build` passes + visual check in app
+
+- [ ] **1.4b UI: `Settings` page**
+  - Configure default target store directory (saved in `settings` table) and show DB path / app version
   - **Accept:** `cargo check` / `cargo build` passes + visual check in app
 
 ---
@@ -61,3 +64,14 @@ Goal: Run installers isolated on a secondary SSD so `C:` gets zero writes, then 
   - Configure `Sandboxie.ini` (`FileRootPath` on target SSD), launch `Start.exe /box:... /wait`
   - Scan sandbox `AppData` diff and present Move+Link / Move / Whitelist choices
   - **Accept:** Unit tests for ini generation & sandbox diff scanning + manual test with an installer
+
+---
+
+## Phase 4: Post-MVP UI Polish & Modals
+Goal: Bring all screens to strict WinUI 3 / Fluent 2 visual polish and add confirmation dialogs.
+
+- [ ] **4.1 Strict WinUI 3 UI Pass**
+  - Replace ad-hoc translucent/colored-border elements with clean Fluent 2 / `std-widgets.slint` controls and `Theme` tokens
+- [ ] **4.2 Modal Dialogs & Smart Whitelist**
+  - Confirmation modals for destructive/move actions
+  - Whitelist button on an already-linked folder offers "Add to whitelist & restore folder back"

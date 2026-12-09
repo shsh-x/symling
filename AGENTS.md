@@ -17,7 +17,7 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - `src/watcher/` — Background directory watcher (`ReadDirectoryChangesW` / `notify`) with debounce and suppression set.
 - `src/sandbox/` — (Phase 3) `SandboxProvider` trait + Sandboxie-Plus adapter.
 - `src/main.rs` — Thin glue: initializes DB/engine, binds Slint callbacks, runs UI. No business logic here.
-- `ui/` — Slint UI only (`fluent` style). No business logic; use `std-widgets.slint` + `Theme` tokens from `ui/theme.slint`.
+- `ui/` — Slint UI only (`fluent` style). No business logic; strictly follow WinUI 3 / Fluent 2 using `std-widgets.slint` (`Button`, `LineEdit`, `CheckBox`, `Switch`, `ComboBox`, `ScrollView`, `ProgressIndicator`, `Palette`) + `Theme` tokens from `ui/theme.slint`. Do NOT invent custom translucent colored cards/badges/borders when a standard `fluent` widget or `Theme` token fits.
 
 ## Prohibitions (Do NOT)
 - Do NOT modify `src/win11.rs`, `src/disks.rs`, or `ui/titlebar.slint` unless explicitly asked.
@@ -25,6 +25,7 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - Do NOT run `cargo clippy` or `cargo fmt` unless explicitly asked (the user runs them manually to save tokens).
 - Do NOT run `git commit`, `git push`, `git reset`, or `git checkout` unless explicitly asked.
 - Do NOT change the module architecture, add unrequested crates, or remove existing features.
+- Do NOT add confirmation modals or auto-undo on Whitelist yet — UI polish and modal dialogs are deferred to Phase 4 (Post-MVP).
 
 ## Mandatory Verification
 1. After changing `db/`, `fs/`, `engine/`, or `watcher/`: run `cargo test` (use `tempfile` for all FS tests; NEVER touch real user `AppData` in tests).
