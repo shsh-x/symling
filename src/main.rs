@@ -2,6 +2,7 @@
 
 mod db;
 mod disks;
+mod fs;
 mod win11;
 
 use slint::winit_030::WinitWindowAccessor;

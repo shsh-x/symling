@@ -3970,6 +3970,7 @@ dependencies = [
  "rusqlite",
  "slint",
  "slint-build",
+ "tempfile",
  "windows-sys 0.59.0",
 ]
 
