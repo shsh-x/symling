@@ -271,6 +271,34 @@ impl Db {
             .optional()
     }
 
+    /// Returns up to `limit` most recent transactions ordered newest-first.
+    pub fn list_recent_tx(&self, limit: usize) -> Result<Vec<TxRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ts, kind, status
+             FROM tx
+             ORDER BY id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(TxRecord {
+                id: row.get(0)?,
+                ts: row.get(1)?,
+                kind: row.get(2)?,
+                status: row.get(3)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Counts transactions currently in `Committed` status.
+    pub fn count_committed_tx(&self) -> Result<i64> {
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM tx WHERE status = ?1",
+            params![tx_status::COMMITTED],
+            |row| row.get(0),
+        )
+    }
+
     /// Returns all operations belonging to `tx_id` ordered by `seq`.
     pub fn get_tx_ops(&self, tx_id: i64) -> Result<Vec<OpRecord>> {
         let mut stmt = self.conn.prepare(

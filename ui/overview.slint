@@ -1,0 +1,292 @@
+import { Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct TxSummaryItem {
+    id: int,
+    timestamp-text: string,
+    kind-text: string,
+    status-text: string,
+    status-kind: string,   // "committed" | "rolled_back" | "pending" | "failed"
+    summary-text: string,
+}
+
+component StatCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sublabel: "";
+
+    horizontal-stretch: 1;
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+
+        Text {
+            text: root.label;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+        }
+
+        Text {
+            text: root.value;
+            font-family: Theme.font-display;
+            font-size: 24px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        if root.sublabel != "": Text {
+            text: root.sublabel;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-tertiary;
+            overflow: elide;
+        }
+    }
+}
+
+component TxRow inherits Rectangle {
+    in property <TxSummaryItem> tx;
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "#" + root.tx.id + " · " + root.tx.kind-text;
+                    font-family: Theme.font-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: root.tx.timestamp-text;
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-tertiary;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.tx.summary-text;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
+                : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a444 : #c42b1c44)
+                : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff44 : #005fb844)
+                : Theme.content-border;
+            background: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
+                : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a41f : #c42b1c14)
+                : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff1f : #005fb814)
+                : (Theme.is-dark ? #ffffff0d : #00000008);
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+
+                Text {
+                    text: root.tx.status-text;
+                    font-family: Theme.font-text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
+                        : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a4 : #c42b1c)
+                        : root.tx.status-kind == "pending" ? Theme.accent
+                        : Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component OverviewView inherits VerticalLayout {
+    in property <int> moved-count: 0;
+    in property <string> moved-size-text: "0 B";
+    in property <int> whitelisted-count: 0;
+    in property <bool> can-undo: false;
+    in property <bool> is-busy: false;
+    in property <bool> is-demo: false;
+    in property <string> status-message: "";
+    in property <[TxSummaryItem]> recent-txs: [];
+
+    callback undo-last-requested();
+    callback open-symlinks-requested();
+
+    spacing: 16px;
+    alignment: start;
+
+    if root.is-demo: Rectangle {
+        background: Theme.is-dark ? #60cdff18 : #005fb812;
+        border-color: Theme.accent;
+        border-width: 1px;
+        border-radius: 6px;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+
+            Text {
+                text: "Demo mode active (--demo): displaying synthetic extreme data. Real AppData and SQLite DB are untouched.";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Summary stats row
+    HorizontalLayout {
+        spacing: 12px;
+
+        StatCard {
+            label: "Active Moved / Linked";
+            value: root.moved-count;
+            sublabel: root.moved-size-text != "" ? ("Tracked: " + root.moved-size-text) : "Committed Move & Link ops";
+        }
+
+        StatCard {
+            label: "Whitelisted Folders";
+            value: root.whitelisted-count;
+            sublabel: "Protected from move or link";
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                alignment: space-between;
+
+                Text {
+                    text: "Quick Actions";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Button {
+                        text: root.is-busy ? "Working..." : "Undo last action";
+                        primary: true;
+                        enabled: !root.is-busy && root.can-undo;
+                        clicked => { root.undo-last-requested(); }
+                    }
+
+                    Button {
+                        text: "Manage Symlinks";
+                        enabled: !root.is-busy;
+                        clicked => { root.open-symlinks-requested(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.status-message != "": Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.accent;
+        border-width: 1px;
+        border-radius: 6px;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+
+            Text {
+                text: root.status-message;
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Text {
+        text: "Recent Transactions";
+        font-family: Theme.font-display;
+        font-size: 16px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+
+    if root.recent-txs.length == 0: Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 4px;
+
+            Text {
+                text: "No transactions recorded yet";
+                font-family: Theme.font-text;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Move & Link operations from the Symlinks tab will appear here with one-click Undo.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    for tx in root.recent-txs: TxRow {
+        tx: tx;
+    }
+}

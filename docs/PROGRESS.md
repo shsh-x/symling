@@ -30,9 +30,10 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
   - **Accept:** `cargo test` passes for full move + junction + undo, and simulated failure rollback
 
 - [ ] **1.4 UI: `Overview`, `Symlinks`, `Settings` + `--demo` mode**
-  - Wire `Symlinks` page (scan `AppData`, show folders, move/link action, add/remove whitelist)
-  - Wire `Overview` (summary stats + recent compact journal / Undo button)
-  - Add `--demo` flag for testing extreme UI states (long paths, 0%/100%, errors)
+  - [x] Wire `Symlinks` page (scan `AppData`, show folders, move/link action, add/remove whitelist)
+  - [x] Wire `Overview` (summary stats + recent compact journal / Undo button)
+  - [x] Add `--demo` flag for testing extreme UI states (long paths, 0%/100%, errors)
+  - [ ] Wire `Settings` page
   - **Accept:** `cargo check` / `cargo build` passes + visual check in app
 
 ---
