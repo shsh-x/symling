@@ -113,3 +113,138 @@ fn settings_get_and_set_roundtrip() {
         Some(r"E:\Archive")
     );
 }
+
+#[test]
+fn watch_roots_crud_lifecycle() {
+    let db = Db::open_in_memory().unwrap();
+
+    let id1 = db
+        .add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::ACTIVE_WATCHER)
+        .unwrap();
+    let id2 = db
+        .add_watch_root(r"C:\Users\Alice\AppData\Local", watch_mode::MANUAL)
+        .unwrap();
+
+    // Re-adding the same path (even with forward slashes) updates mode without duplicating.
+    let id1_again = db
+        .add_watch_root("C:/Users/Alice/Downloads/", watch_mode::MANUAL)
+        .unwrap();
+    assert_eq!(id1, id1_again);
+
+    let roots = db.list_watch_roots().unwrap();
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[0].id, id2);
+    assert_eq!(roots[0].path, r"C:\Users\Alice\AppData\Local");
+    assert!(roots[0].enabled);
+    assert_eq!(roots[0].mode, watch_mode::MANUAL);
+
+    assert_eq!(roots[1].id, id1);
+    assert_eq!(roots[1].path, r"C:\Users\Alice\Downloads");
+    assert!(roots[1].enabled);
+    assert_eq!(roots[1].mode, watch_mode::MANUAL);
+
+    db.set_watch_root_enabled(id1, false).unwrap();
+    let roots = db.list_watch_roots().unwrap();
+    let r1 = roots.iter().find(|r| r.id == id1).unwrap();
+    assert!(!r1.enabled);
+
+    assert!(db.remove_watch_root(id1).unwrap());
+    assert!(!db.remove_watch_root(id1).unwrap());
+    let roots = db.list_watch_roots().unwrap();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0].id, id2);
+}
+
+#[test]
+fn sort_rules_crud_priority_ordering_and_cascade() {
+    let db = Db::open_in_memory().unwrap();
+
+    let root_a = db
+        .add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::ACTIVE_WATCHER)
+        .unwrap();
+    let root_b = db
+        .add_watch_root(r"C:\Users\Alice\AppData\Local", watch_mode::MANUAL)
+        .unwrap();
+
+    // Insert out of priority order, plus a priority tie (50) to verify id ASC tie-break.
+    let r_low = db
+        .add_sort_rule(
+            "Large folders",
+            root_a,
+            200,
+            match_kind::SIZE_GT_MB,
+            "500",
+            r"D:\SymlingStore\Large",
+            action_kind::MOVE_AND_LINK,
+        )
+        .unwrap();
+    let r_tie1 = db
+        .add_sort_rule(
+            "Logs",
+            root_a,
+            50,
+            match_kind::FILE_EXT,
+            "*.log",
+            r"D:\SymlingStore\Logs",
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap();
+    let r_high = db
+        .add_sort_rule(
+            "Caches",
+            root_a,
+            10,
+            match_kind::FOLDER_NAME_GLOB,
+            "Cache*",
+            "D:/SymlingStore/Caches/",
+            action_kind::MOVE_AND_LINK,
+        )
+        .unwrap();
+    let r_tie2 = db
+        .add_sort_rule(
+            "Temp",
+            root_a,
+            50,
+            match_kind::FOLDER_NAME_GLOB,
+            "Temp*",
+            r"D:\SymlingStore\Temp",
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap();
+    let r_other = db
+        .add_sort_rule(
+            "Other root rule",
+            root_b,
+            1,
+            match_kind::FOLDER_NAME_GLOB,
+            "*",
+            r"D:\SymlingStore\Other",
+            action_kind::MOVE_AND_LINK,
+        )
+        .unwrap();
+
+    let root_a_rules = db.list_sort_rules_for_root(root_a).unwrap();
+    let ids: Vec<i64> = root_a_rules.iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec![r_high, r_tie1, r_tie2, r_low]);
+    assert_eq!(root_a_rules[0].target_dir, r"D:\SymlingStore\Caches");
+    assert!(root_a_rules.iter().all(|r| r.enabled));
+
+    let all_rules = db.list_all_sort_rules().unwrap();
+    assert_eq!(all_rules.len(), 5);
+
+    db.set_sort_rule_enabled(r_tie1, false).unwrap();
+    let updated = db.list_sort_rules_for_root(root_a).unwrap();
+    assert!(!updated.iter().find(|r| r.id == r_tie1).unwrap().enabled);
+
+    assert!(db.remove_sort_rule(r_low).unwrap());
+    assert!(!db.remove_sort_rule(r_low).unwrap());
+    assert_eq!(db.list_sort_rules_for_root(root_a).unwrap().len(), 3);
+
+    // Deleting root_a must cascade and delete its remaining sort_rules, leaving root_b intact.
+    assert!(db.remove_watch_root(root_a).unwrap());
+    assert!(db.list_sort_rules_for_root(root_a).unwrap().is_empty());
+
+    let remaining = db.list_all_sort_rules().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, r_other);
+}

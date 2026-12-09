@@ -43,6 +43,25 @@ pub mod op_state {
     pub const FAILED: i64 = 3;
 }
 
+/// Watch root mode codes matching `docs/SCHEMA.sql`.
+pub mod watch_mode {
+    pub const MANUAL: i64 = 0;
+    pub const ACTIVE_WATCHER: i64 = 1;
+}
+
+/// Sort rule match kind codes matching `docs/SCHEMA.sql`.
+pub mod match_kind {
+    pub const FOLDER_NAME_GLOB: i64 = 0;
+    pub const FILE_EXT: i64 = 1;
+    pub const SIZE_GT_MB: i64 = 2;
+}
+
+/// Sort rule action kind codes matching `docs/SCHEMA.sql`.
+pub mod action_kind {
+    pub const MOVE_AND_LINK: i64 = 0;
+    pub const MOVE_ONLY: i64 = 1;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhitelistEntry {
     pub id: i64,
@@ -50,6 +69,30 @@ pub struct WhitelistEntry {
     pub path: String,
     pub recursive: bool,
     pub reason: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchRoot {
+    pub id: i64,
+    pub path_id: i64,
+    pub path: String,
+    pub enabled: bool,
+    pub mode: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SortRule {
+    pub id: i64,
+    pub name: String,
+    pub root_id: i64,
+    pub priority: i64,
+    pub match_kind: i64,
+    pub pattern: String,
+    pub target_dir: String,
+    pub action_kind: i64,
+    pub enabled: bool,
     pub created_at: i64,
 }
 
@@ -341,6 +384,145 @@ impl Db {
         )?;
         Ok(())
     }
+
+    /// Adds or updates a tracked root folder in `watch_roots`, returning its `id`.
+    pub fn add_watch_root(&self, path: &str, mode: i64) -> Result<i64> {
+        let path_id = self.intern_path(path)?;
+        let now = now_unix();
+        self.conn.execute(
+            "INSERT INTO watch_roots (path_id, mode, created_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(path_id) DO UPDATE SET
+                 mode = excluded.mode",
+            params![path_id, mode, now],
+        )?;
+        self.conn.query_row(
+            "SELECT id FROM watch_roots WHERE path_id = ?1",
+            params![path_id],
+            |row| row.get(0),
+        )
+    }
+
+    /// Removes a tracked root folder by `id`. Returns `true` if a row was deleted.
+    pub fn remove_watch_root(&self, id: i64) -> Result<bool> {
+        let deleted = self.conn.execute(
+            "DELETE FROM watch_roots WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    /// Enables or disables a tracked root folder by `id`.
+    pub fn set_watch_root_enabled(&self, id: i64, enabled: bool) -> Result<()> {
+        let flag = if enabled { 1_i64 } else { 0_i64 };
+        self.conn.execute(
+            "UPDATE watch_roots SET enabled = ?1 WHERE id = ?2",
+            params![flag, id],
+        )?;
+        Ok(())
+    }
+
+    /// Lists all tracked root folders ordered by normalized path.
+    pub fn list_watch_roots(&self) -> Result<Vec<WatchRoot>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT wr.id, wr.path_id, p.path, wr.enabled, wr.mode, wr.created_at
+             FROM watch_roots wr
+             JOIN paths p ON p.id = wr.path_id
+             ORDER BY p.path ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let enabled: i64 = row.get(3)?;
+            Ok(WatchRoot {
+                id: row.get(0)?,
+                path_id: row.get(1)?,
+                path: row.get(2)?,
+                enabled: enabled != 0,
+                mode: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Adds an auto-sort rule for `root_id`, returning its `sort_rules.id`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_sort_rule(
+        &self,
+        name: &str,
+        root_id: i64,
+        priority: i64,
+        match_kind: i64,
+        pattern: &str,
+        target_dir: &str,
+        action_kind: i64,
+    ) -> Result<i64> {
+        let normalized_target = normalize_path(target_dir);
+        let now = now_unix();
+        self.conn.execute(
+            "INSERT INTO sort_rules (name, root_id, priority, match_kind, pattern, target_dir, action_kind, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![name, root_id, priority, match_kind, pattern, normalized_target, action_kind, now],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Removes a sort rule by `id`. Returns `true` if a row was deleted.
+    pub fn remove_sort_rule(&self, id: i64) -> Result<bool> {
+        let deleted = self.conn.execute(
+            "DELETE FROM sort_rules WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    /// Enables or disables a sort rule by `id`.
+    pub fn set_sort_rule_enabled(&self, id: i64, enabled: bool) -> Result<()> {
+        let flag = if enabled { 1_i64 } else { 0_i64 };
+        self.conn.execute(
+            "UPDATE sort_rules SET enabled = ?1 WHERE id = ?2",
+            params![flag, id],
+        )?;
+        Ok(())
+    }
+
+    /// Lists all sort rules for `root_id` ordered by `priority ASC, id ASC`.
+    pub fn list_sort_rules_for_root(&self, root_id: i64) -> Result<Vec<SortRule>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, root_id, priority, match_kind, pattern, target_dir, action_kind, enabled, created_at
+             FROM sort_rules
+             WHERE root_id = ?1
+             ORDER BY priority ASC, id ASC",
+        )?;
+        let rows = stmt.query_map(params![root_id], map_sort_rule)?;
+        rows.collect()
+    }
+
+    /// Lists all sort rules across all roots ordered by `root_id ASC, priority ASC, id ASC`.
+    pub fn list_all_sort_rules(&self) -> Result<Vec<SortRule>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, root_id, priority, match_kind, pattern, target_dir, action_kind, enabled, created_at
+             FROM sort_rules
+             ORDER BY root_id ASC, priority ASC, id ASC",
+        )?;
+        let rows = stmt.query_map([], map_sort_rule)?;
+        rows.collect()
+    }
+}
+
+fn map_sort_rule(row: &rusqlite::Row<'_>) -> Result<SortRule> {
+    let enabled: i64 = row.get(8)?;
+    Ok(SortRule {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        root_id: row.get(2)?,
+        priority: row.get(3)?,
+        match_kind: row.get(4)?,
+        pattern: row.get(5)?,
+        target_dir: row.get(6)?,
+        action_kind: row.get(7)?,
+        enabled: enabled != 0,
+        created_at: row.get(9)?,
+    })
 }
 
 /// Normalizes a Windows path: converts `/` to `\`, collapses duplicate separators

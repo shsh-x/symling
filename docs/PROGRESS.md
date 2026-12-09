@@ -45,6 +45,7 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
 Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules.
 
 - [ ] **2.1 Rules CRUD (`src/db/`) & Rule Matcher (`src/engine/`)**
+  - [x] **2.1a** `watch_roots` and `sort_rules` CRUD (`src/db/mod.rs`) with priority ordering and `ON DELETE CASCADE` tests
   - **Accept:** `cargo test` passes for priority ordering, glob/ext/size matching, whitelist override
 
 - [ ] **2.2 Background Watcher (`src/watcher/`)**
