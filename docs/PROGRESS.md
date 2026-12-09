@@ -49,7 +49,7 @@ Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules
   - [x] **2.1b** Rule matcher & executor (`src/engine/rules.rs`) for `match_rule` (glob/ext/size, priority, whitelist override) and `apply_rule` (`MoveAndLink` & `MoveOnly`)
   - **Accept:** `cargo test` passes for priority ordering, glob/ext/size matching, whitelist override
 
-- [ ] **2.2 Background Watcher (`src/watcher/`)**
+- [x] **2.2 Background Watcher (`src/watcher/`)**
   - Directory monitoring with debounce (1-2s) and `SuppressionSet` to prevent self-trigger loops
   - **Accept:** `cargo test` passes for debounced event handling without self-loop
 

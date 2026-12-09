@@ -4,6 +4,7 @@ mod db;
 mod disks;
 mod engine;
 mod fs;
+mod watcher;
 mod win11;
 
 use db::{tx_kind, tx_status, Db};
