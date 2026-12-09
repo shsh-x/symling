@@ -7,8 +7,9 @@ import { OverviewView, TxSummaryItem } from "overview.slint";
 import { SymlinkFolderItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
+import { InstallDetectedItem, InstallerView } from "installer.slint";
 
-export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem }
+export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -97,6 +98,19 @@ export component AppWindow inherits Window {
     in-out property <int> watchers-new-rule-action-index: 0;
     in-out property <string> watchers-new-rule-priority: "100";
 
+    // Installer state
+    in-out property <string> installer-path: "";
+    in-out property <string> installer-target-base-dir: "";
+    in-out property <string> installer-new-watch-path: "";
+    in-out property <[string]> installer-watch-paths: [];
+    in-out property <[InstallDetectedItem]> installer-detected-folders: [];
+    in-out property <bool> installer-is-busy: false;
+    in-out property <bool> installer-session-active: false;
+    in-out property <bool> installer-session-exited: false;
+    in-out property <string> installer-session-status-text: "";
+    in-out property <bool> installer-has-reviewed: false;
+    in-out property <string> installer-status-message: "";
+
     callback request-drag();
     callback request-minimize();
     callback request-toggle-maximize();
@@ -115,6 +129,14 @@ export component AppWindow inherits Window {
     callback toggle-sort-rule-enabled-requested(int, bool);
     callback remove-sort-rule-requested(int);
     callback run-rules-now-requested();
+    callback installer-launch-requested(string);
+    callback installer-finish-review-requested();
+    callback installer-cancel-session-requested();
+    callback installer-move-and-link-requested(string, string);
+    callback installer-whitelist-requested(string);
+    callback installer-add-watch-path-requested(string);
+    callback installer-remove-watch-path-requested(int);
+    callback installer-reset-defaults-requested();
 
     title: "Symling";
     no-frame: true;
@@ -160,8 +182,9 @@ export component AppWindow inherits Window {
                     PageHeader {
                         title: nav.active-index == 0 ? "Overview"
                             : nav.active-index == 1 ? "Watchers"
-                            : nav.active-index == 2 ? "Symlinks"
-                            : nav.active-index == 3 ? "Disks"
+                            : nav.active-index == 2 ? "Install & Watch"
+                            : nav.active-index == 3 ? "Symlinks"
+                            : nav.active-index == 4 ? "Disks"
                             : "Settings";
                     }
 
@@ -183,7 +206,7 @@ export component AppWindow inherits Window {
                                 status-message: root.overview-status-message;
                                 recent-txs: root.overview-recent-txs;
                                 undo-last-requested => { root.undo-last-requested(); }
-                                open-symlinks-requested => { nav.active-index = 2; }
+                                open-symlinks-requested => { nav.active-index = 3; }
                             }
 
                             if nav.active-index == 1: WatchersView {
@@ -213,7 +236,29 @@ export component AppWindow inherits Window {
                                 run-rules-now => { root.run-rules-now-requested(); }
                             }
 
-                            if nav.active-index == 2: SymlinksView {
+                            if nav.active-index == 2: InstallerView {
+                                installer-path <=> root.installer-path;
+                                target-base-dir <=> root.installer-target-base-dir;
+                                new-watch-path <=> root.installer-new-watch-path;
+                                watch-paths: root.installer-watch-paths;
+                                detected-folders: root.installer-detected-folders;
+                                is-busy: root.installer-is-busy;
+                                session-active: root.installer-session-active;
+                                session-exited: root.installer-session-exited;
+                                session-status-text: root.installer-session-status-text;
+                                has-reviewed: root.installer-has-reviewed;
+                                status-message: root.installer-status-message;
+                                launch-installer-requested(path) => { root.installer-launch-requested(path); }
+                                finish-review-requested => { root.installer-finish-review-requested(); }
+                                cancel-session-requested => { root.installer-cancel-session-requested(); }
+                                move-and-link-requested(src, dst-base) => { root.installer-move-and-link-requested(src, dst-base); }
+                                whitelist-requested(path) => { root.installer-whitelist-requested(path); }
+                                add-watch-path-requested(path) => { root.installer-add-watch-path-requested(path); }
+                                remove-watch-path-requested(idx) => { root.installer-remove-watch-path-requested(idx); }
+                                reset-defaults-requested => { root.installer-reset-defaults-requested(); }
+                            }
+
+                            if nav.active-index == 3: SymlinksView {
                                 selected-preset <=> root.symlinks-selected-preset;
                                 root-path <=> root.symlinks-root-path;
                                 target-base-dir <=> root.symlinks-target-base-dir;
@@ -226,11 +271,11 @@ export component AppWindow inherits Window {
                                 toggle-whitelist-requested(path, currently-wl) => { root.toggle-whitelist-requested(path, currently-wl); }
                             }
 
-                            if nav.active-index == 3: DisksView {
+                            if nav.active-index == 4: DisksView {
                                 disks: root.disks;
                             }
 
-                            if nav.active-index == 4: SettingsView {
+                            if nav.active-index == 5: SettingsView {
                                 default-target-dir <=> root.settings-default-target-dir;
                                 db-path: root.settings-db-path;
                                 app-version: root.settings-app-version;

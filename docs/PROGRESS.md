@@ -68,7 +68,7 @@ Goal: Launch an installer (`.exe`/`.msi`), watch configurable user/system folder
   - Diff/collect newly created or modified top-level folders across configured roots
   - **Accept:** `cargo test` passes on `tempfile` roots for config persistence and folder diffing
 
-- [ ] **3.2 Install & Watch UI (`ui/installer.slint` / `Settings` + `src/main.rs`)**
+- [x] **3.2 Install & Watch UI (`ui/installer.slint` / `Settings` + `src/main.rs`)**
   - Configurable watched-paths list (add/remove/reset defaults) + "Install & Watch" launch & review flow (Move & Link / Whitelist)
   - **Accept:** `cargo check` / `cargo build` passes + visual check in `--demo` and live mode
 

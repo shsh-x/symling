@@ -1,0 +1,445 @@
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct InstallDetectedItem {
+    name: string,
+    path: string,
+    root: string,
+    size-text: string,
+    file-count-text: string,
+    status-text: string,
+    is-reparse-point: bool,
+    is-whitelisted: bool,
+}
+
+component DetectedFolderRow inherits Rectangle {
+    in property <InstallDetectedItem> item;
+    in property <bool> busy: false;
+
+    callback move-and-link();
+    callback whitelist();
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: root.item.name;
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
+                }
+
+                Text {
+                    text: root.item.status-text;
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: (root.item.is-reparse-point || root.item.is-whitelisted)
+                        ? Theme.accent
+                        : Theme.text-secondary;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            Text {
+                text: root.item.path;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
+
+            VerticalLayout {
+                alignment: center;
+                min-width: 84px;
+                spacing: 2px;
+
+                Text {
+                    text: root.item.size-text;
+                    font-family: Theme.font-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                    horizontal-alignment: right;
+                }
+
+                Text {
+                    text: root.item.file-count-text;
+                    font-family: Theme.font-text;
+                    font-size: 11px;
+                    color: Theme.text-tertiary;
+                    horizontal-alignment: right;
+                }
+            }
+
+            Button {
+                text: root.item.is-reparse-point ? "Linked" : "Move & Link";
+                primary: true;
+                enabled: !root.busy && !root.item.is-reparse-point && !root.item.is-whitelisted;
+                clicked => {
+                    root.move-and-link();
+                }
+            }
+
+            Button {
+                text: root.item.is-whitelisted ? "Whitelisted" : "Whitelist";
+                enabled: !root.busy && !root.item.is-whitelisted;
+                clicked => {
+                    root.whitelist();
+                }
+            }
+        }
+    }
+}
+
+component WatchedPathRow inherits Rectangle {
+    in property <string> path-text;
+    in property <bool> disabled: false;
+
+    callback remove-requested();
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: space-between;
+
+        Text {
+            text: root.path-text;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: "Remove";
+            enabled: !root.disabled;
+            clicked => {
+                root.remove-requested();
+            }
+        }
+    }
+}
+
+export component InstallerView inherits VerticalLayout {
+    in-out property <string> installer-path: "";
+    in-out property <string> target-base-dir: "";
+    in-out property <string> new-watch-path: "";
+    in property <[string]> watch-paths: [];
+    in property <[InstallDetectedItem]> detected-folders: [];
+    in property <bool> is-busy: false;
+    in property <bool> session-active: false;
+    in property <bool> session-exited: false;
+    in property <string> session-status-text: "";
+    in property <bool> has-reviewed: false;
+    in property <string> status-message: "";
+
+    callback launch-installer-requested(string);
+    callback finish-review-requested();
+    callback cancel-session-requested();
+    callback move-and-link-requested(string, string);
+    callback whitelist-requested(string);
+    callback add-watch-path-requested(string);
+    callback remove-watch-path-requested(int);
+    callback reset-defaults-requested();
+
+    spacing: 16px;
+    alignment: start;
+
+    // Install & Watch section
+    Text {
+        text: "Install & Watch";
+        font-family: Theme.font-display;
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "Launch an .exe or .msi installer, monitor configured paths, and move or whitelist newly created folders.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                LineEdit {
+                    text <=> root.installer-path;
+                    placeholder-text: "C:\\Users\\Name\\Downloads\\Setup.exe or .msi";
+                    enabled: !root.is-busy && !root.session-active;
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "Launch Installer";
+                    primary: true;
+                    enabled: !root.is-busy && !root.session-active && root.installer-path != "";
+                    clicked => {
+                        root.launch-installer-requested(root.installer-path);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: "Target store:";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                LineEdit {
+                    text <=> root.target-base-dir;
+                    placeholder-text: "D:\\SymlingStore";
+                    enabled: !root.is-busy;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            if root.status-message != "": Text {
+                text: root.status-message;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Active session banner
+    if root.session-active: Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 2px;
+                alignment: center;
+
+                Text {
+                    text: root.session-exited ? "Installer Exited — Ready to Review" : "Installer Session Active";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: root.session-exited ? Theme.accent : Palette.foreground;
+                }
+
+                Text {
+                    text: root.session-status-text;
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 8px;
+                alignment: end;
+
+                Button {
+                    text: "Finish & Review";
+                    primary: true;
+                    enabled: !root.is-busy;
+                    clicked => {
+                        root.finish-review-requested();
+                    }
+                }
+
+                Button {
+                    text: "Cancel";
+                    enabled: !root.is-busy;
+                    clicked => {
+                        root.cancel-session-requested();
+                    }
+                }
+            }
+        }
+    }
+
+    // Review results section
+    if root.has-reviewed || root.detected-folders.length > 0: VerticalLayout {
+        spacing: 8px;
+
+        Text {
+            text: "Review Results (" + root.detected-folders.length + ")";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        if root.detected-folders.length == 0: Rectangle {
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            HorizontalLayout {
+                padding: 16px;
+
+                Text {
+                    text: "No new or modified top-level folders were detected across the watched paths.";
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        for item in root.detected-folders: DetectedFolderRow {
+            item: item;
+            busy: root.is-busy;
+            move-and-link => {
+                root.move-and-link-requested(item.path, root.target-base-dir);
+            }
+            whitelist => {
+                root.whitelist-requested(item.path);
+            }
+        }
+    }
+
+    // Watched Paths section
+    HorizontalLayout {
+        alignment: space-between;
+
+        Text {
+            text: "Watched Paths (" + root.watch-paths.length + ")";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+
+        Button {
+            text: "Reset Defaults";
+            enabled: !root.is-busy && !root.session-active;
+            clicked => {
+                root.reset-defaults-requested();
+            }
+        }
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                LineEdit {
+                    text <=> root.new-watch-path;
+                    placeholder-text: "Add folder path to monitor during installation (e.g. C:\\ProgramData)";
+                    enabled: !root.is-busy && !root.session-active;
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "Add";
+                    enabled: !root.is-busy && !root.session-active && root.new-watch-path != "";
+                    clicked => {
+                        root.add-watch-path-requested(root.new-watch-path);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.watch-paths.length == 0: Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        HorizontalLayout {
+            padding: 16px;
+
+            Text {
+                text: "No watched paths configured. Click Reset Defaults to restore standard Windows paths.";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    for path[idx] in root.watch-paths: WatchedPathRow {
+        path-text: path;
+        disabled: root.is-busy || root.session-active;
+        remove-requested => {
+            root.remove-watch-path-requested(idx);
+        }
+    }
+}

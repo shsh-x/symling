@@ -129,19 +129,27 @@ export component NavBar inherits Rectangle {
             }
 
             NavItem {
-                label: "Symlinks";
-                icon-commands: "M 6 10 L 10 6 M 4 7 L 2 9 A 2.8 2.8 0 0 0 6 13 L 8 11 M 12 9 L 14 7 A 2.8 2.8 0 0 0 10 3 L 8 5";
+                label: "Installer";
+                icon-commands: "M 8 2 L 8 10 M 5 7 L 8 10 L 11 7 M 2 11 L 2 14 L 14 14 L 14 11";
                 active: root.active-index == 2;
                 expanded: root.expanded;
                 clicked => { root.active-index = 2; }
             }
 
             NavItem {
-                label: "Disks";
-                icon-commands: "M 2 4 L 14 4 L 14 12 L 2 12 Z M 2 9 L 14 9 M 11 10.5 L 12 10.5";
+                label: "Symlinks";
+                icon-commands: "M 6 10 L 10 6 M 4 7 L 2 9 A 2.8 2.8 0 0 0 6 13 L 8 11 M 12 9 L 14 7 A 2.8 2.8 0 0 0 10 3 L 8 5";
                 active: root.active-index == 3;
                 expanded: root.expanded;
                 clicked => { root.active-index = 3; }
+            }
+
+            NavItem {
+                label: "Disks";
+                icon-commands: "M 2 4 L 14 4 L 14 12 L 2 12 Z M 2 9 L 14 9 M 11 10.5 L 12 10.5";
+                active: root.active-index == 4;
+                expanded: root.expanded;
+                clicked => { root.active-index = 4; }
             }
         }
 
@@ -149,9 +157,9 @@ export component NavBar inherits Rectangle {
         NavItem {
             label: "Settings";
             icon-commands: "M 8 5 A 3 3 0 1 0 8 11 A 3 3 0 1 0 8 5 Z M 8 1 L 8 3 M 8 13 L 8 15 M 1 8 L 3 8 M 13 8 L 15 8 M 3 3 L 4.5 4.5 M 11.5 11.5 L 13 13 M 13 3 L 11.5 4.5 M 4.5 11.5 L 3 13";
-            active: root.active-index == 4;
+            active: root.active-index == 5;
             expanded: root.expanded;
-            clicked => { root.active-index = 4; }
+            clicked => { root.active-index = 5; }
         }
     }
 }
