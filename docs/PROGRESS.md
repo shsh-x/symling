@@ -77,7 +77,7 @@ Goal: Launch an installer (`.exe`/`.msi`), watch configurable user/system folder
 ## Phase 4: Post-MVP UX, Features & WinUI 3 Polish
 Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, confirmation modals, smart whitelist, and bring all screens to strict WinUI 3 / Fluent 2 polish.
 
-- [ ] **4.0 Slice `src/main.rs` into `src/app/`**
+- [x] **4.0 Slice `src/main.rs` into `src/app/`**
   - Extract UI glue from `src/main.rs` (2123 lines) into `src/app/{mod.rs, core.rs, watchers.rs, installer.rs, demo.rs}` with zero logic changes
 - [ ] **4.1 Selective History Undo (`src/engine/` + `Overview`)**
   - Support `undo_tx(tx_id)` for specific committed transactions (with safety checks for path conflicts / subsequent ops), not only `undo_last_tx()`

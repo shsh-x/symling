@@ -1,0 +1,496 @@
+use super::core::refresh_overview;
+use crate::db::{action_kind, match_kind, watch_mode, Db};
+use crate::engine;
+use crate::watcher::{DebouncedWatcher, SuppressionSet};
+use crate::{AppWindow, SortRuleItem, WatchRootItem};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+pub(crate) fn bind_watcher_callbacks(
+    ui: &AppWindow,
+    db_path: PathBuf,
+    active_watcher: Arc<Mutex<Option<DebouncedWatcher>>>,
+    suppression: SuppressionSet,
+) {
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    let watcher_ref = Arc::clone(&active_watcher);
+    let sup_ref = suppression.clone();
+    ui.on_add_watch_root_requested(move |path, is_active| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let trimmed = path.trim().to_string();
+        if trimmed.is_empty() {
+            ui.set_watchers_status_message("Enter a folder path to watch.".into());
+            return;
+        }
+        let mode = if is_active {
+            watch_mode::ACTIVE_WATCHER
+        } else {
+            watch_mode::MANUAL
+        };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.add_watch_root(&trimmed, mode) {
+            ui.set_watchers_status_message(format!("Failed to add watched folder: {err}").into());
+            return;
+        }
+        ui.set_watchers_new_root_path("".into());
+        refresh_watchers(&ui, &db);
+        if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
+            ui.set_watchers_status_message(format!("Folder added, watcher warning: {err}").into());
+        } else {
+            ui.set_watchers_status_message(format!("Added watched folder: {trimmed}").into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    let watcher_ref = Arc::clone(&active_watcher);
+    let sup_ref = suppression.clone();
+    ui.on_toggle_watch_root_enabled_requested(move |id, enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.set_watch_root_enabled(id as i64, enabled) {
+            ui.set_watchers_status_message(format!("Failed to update folder: {err}").into());
+            return;
+        }
+        refresh_watchers(&ui, &db);
+        if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
+            ui.set_watchers_status_message(format!("Updated folder, watcher warning: {err}").into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    let watcher_ref = Arc::clone(&active_watcher);
+    let sup_ref = suppression.clone();
+    ui.on_toggle_watch_root_mode_requested(move |id, is_active| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        let roots = db.list_watch_roots().unwrap_or_default();
+        let Some(wr) = roots.into_iter().find(|r| r.id == id as i64) else {
+            ui.set_watchers_status_message("Watched folder not found.".into());
+            return;
+        };
+        let mode = if is_active {
+            watch_mode::ACTIVE_WATCHER
+        } else {
+            watch_mode::MANUAL
+        };
+        if let Err(err) = db.add_watch_root(&wr.path, mode) {
+            ui.set_watchers_status_message(format!("Failed to update mode: {err}").into());
+            return;
+        }
+        refresh_watchers(&ui, &db);
+        if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
+            ui.set_watchers_status_message(format!("Mode updated, watcher warning: {err}").into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    let watcher_ref = Arc::clone(&active_watcher);
+    let sup_ref = suppression.clone();
+    ui.on_remove_watch_root_requested(move |id| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.remove_watch_root(id as i64) {
+            ui.set_watchers_status_message(format!("Failed to remove watched folder: {err}").into());
+            return;
+        }
+        refresh_watchers(&ui, &db);
+        if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
+            ui.set_watchers_status_message(format!("Removed folder, watcher warning: {err}").into());
+        } else {
+            ui.set_watchers_status_message("Removed watched folder and its associated rules.".into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    ui.on_add_sort_rule_requested(
+        move |name, root_idx, match_idx, pattern, target_dir, action_idx, prio_text| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let name_str = name.trim().to_string();
+            let pattern_str = pattern.trim().to_string();
+            let target_str = target_dir.trim().to_string();
+            if name_str.is_empty() || pattern_str.is_empty() || target_str.is_empty() {
+                ui.set_watchers_status_message(
+                    "Enter rule name, pattern, and target directory.".into(),
+                );
+                return;
+            }
+            let priority = prio_text.trim().parse::<i64>().unwrap_or(100);
+            let match_k = match match_idx {
+                1 => match_kind::FILE_EXT,
+                2 => match_kind::SIZE_GT_MB,
+                _ => match_kind::FOLDER_NAME_GLOB,
+            };
+            let action_k = match action_idx {
+                1 => action_kind::MOVE_ONLY,
+                _ => action_kind::MOVE_AND_LINK,
+            };
+
+            let Ok(db) = Db::open(&db_p) else {
+                ui.set_watchers_status_message("Failed to open database.".into());
+                return;
+            };
+            let roots = db.list_watch_roots().unwrap_or_default();
+            let Some(root) = roots.get(root_idx.max(0) as usize) else {
+                ui.set_watchers_status_message("Select a valid watched folder first.".into());
+                return;
+            };
+
+            if let Err(err) = db.add_sort_rule(
+                &name_str,
+                root.id,
+                priority,
+                match_k,
+                &pattern_str,
+                &target_str,
+                action_k,
+            ) {
+                ui.set_watchers_status_message(format!("Failed to add rule: {err}").into());
+                return;
+            }
+            ui.set_watchers_new_rule_name("".into());
+            ui.set_watchers_new_rule_pattern("".into());
+            refresh_watchers(&ui, &db);
+            ui.set_watchers_status_message(format!("Added auto-sort rule: {name_str}").into());
+        },
+    );
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    ui.on_toggle_sort_rule_enabled_requested(move |id, enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.set_sort_rule_enabled(id as i64, enabled) {
+            ui.set_watchers_status_message(format!("Failed to update rule: {err}").into());
+            return;
+        }
+        refresh_watchers(&ui, &db);
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    ui.on_remove_sort_rule_requested(move |id| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_watchers_status_message("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.remove_sort_rule(id as i64) {
+            ui.set_watchers_status_message(format!("Failed to remove rule: {err}").into());
+            return;
+        }
+        refresh_watchers(&ui, &db);
+        ui.set_watchers_status_message("Removed auto-sort rule.".into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path;
+    let sup_ref = suppression;
+    ui.on_run_rules_now_requested(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_watchers_is_busy(true);
+        ui.set_watchers_status_message("Running auto-sort rules across watched folders...".into());
+
+        let ui_done = ui.as_weak();
+        let db_thread = db_p.clone();
+        let sup_thread = sup_ref.clone();
+        std::thread::spawn(move || {
+            let result = run_all_rules_now(&db_thread, &sup_thread);
+            let _ = ui_done.upgrade_in_event_loop(move |ui| {
+                ui.set_watchers_is_busy(false);
+                match result {
+                    Ok((applied, errors)) => {
+                        if errors == 0 {
+                            ui.set_watchers_status_message(
+                                format!("Run Rules Now finished: {applied} item(s) sorted.").into(),
+                            );
+                        } else {
+                            ui.set_watchers_status_message(
+                                format!(
+                                    "Run Rules Now finished: {applied} sorted, {errors} failed."
+                                )
+                                .into(),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        ui.set_watchers_status_message(
+                            format!("Run Rules Now failed: {err}").into(),
+                        );
+                    }
+                }
+                if let Ok(db) = Db::open(&db_thread) {
+                    refresh_overview(&ui, &db);
+                }
+            });
+        });
+    });
+}
+
+pub(crate) fn refresh_watchers(ui: &AppWindow, db: &Db) {
+    let roots = db.list_watch_roots().unwrap_or_default();
+    let mut root_path_by_id = HashMap::with_capacity(roots.len());
+    let mut root_labels = Vec::with_capacity(roots.len());
+    let root_items: Vec<WatchRootItem> = roots
+        .into_iter()
+        .map(|wr| {
+            root_path_by_id.insert(wr.id, wr.path.clone());
+            root_labels.push(SharedString::from(wr.path.as_str()));
+            let is_active = wr.mode == watch_mode::ACTIVE_WATCHER;
+            WatchRootItem {
+                id: wr.id as i32,
+                path: wr.path.into(),
+                enabled: wr.enabled,
+                is_active,
+                mode_text: if is_active {
+                    "Active Watcher".into()
+                } else {
+                    "Manual".into()
+                },
+            }
+        })
+        .collect();
+
+    let rules = db.list_all_sort_rules().unwrap_or_default();
+    let rule_items: Vec<SortRuleItem> = rules
+        .into_iter()
+        .map(|r| {
+            let root_path = root_path_by_id
+                .get(&r.root_id)
+                .cloned()
+                .unwrap_or_else(|| format!("Root #{}", r.root_id));
+            let match_kind_text = match r.match_kind {
+                match_kind::FILE_EXT => "File Extension",
+                match_kind::SIZE_GT_MB => "Size > MB",
+                _ => "Folder Glob",
+            };
+            let action_kind_text = match r.action_kind {
+                action_kind::MOVE_ONLY => "Move Only",
+                _ => "Move & Link",
+            };
+            SortRuleItem {
+                id: r.id as i32,
+                name: r.name.into(),
+                root_id: r.root_id as i32,
+                root_path: root_path.into(),
+                priority: r.priority as i32,
+                match_kind_text: match_kind_text.into(),
+                pattern: r.pattern.into(),
+                target_dir: r.target_dir.into(),
+                action_kind_text: action_kind_text.into(),
+                enabled: r.enabled,
+            }
+        })
+        .collect();
+
+    let label_count = root_labels.len() as i32;
+    if label_count == 0 {
+        ui.set_watchers_new_rule_root_index(0);
+    } else if ui.get_watchers_new_rule_root_index() >= label_count {
+        ui.set_watchers_new_rule_root_index(label_count - 1);
+    }
+
+    ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(root_items))));
+    ui.set_watchers_root_labels(ModelRc::from(Rc::new(VecModel::from(root_labels))));
+    ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rule_items))));
+}
+
+pub(crate) fn sync_watcher(
+    db_path: &Path,
+    watcher_slot: &Arc<Mutex<Option<DebouncedWatcher>>>,
+    suppression: &SuppressionSet,
+    ui_weak: slint::Weak<AppWindow>,
+) -> Result<(), String> {
+    let mut guard = watcher_slot
+        .lock()
+        .map_err(|_| "watcher lock poisoned".to_string())?;
+    *guard = None;
+
+    let db = Db::open(db_path).map_err(|e| e.to_string())?;
+    let active_paths: Vec<PathBuf> = db
+        .list_watch_roots()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|wr| wr.enabled && wr.mode == watch_mode::ACTIVE_WATCHER)
+        .map(|wr| PathBuf::from(wr.path))
+        .filter(|p| p.is_dir())
+        .collect();
+
+    if active_paths.is_empty() {
+        return Ok(());
+    }
+
+    let (watcher, rx) =
+        DebouncedWatcher::new(active_paths, suppression.clone()).map_err(|e| e.to_string())?;
+    *guard = Some(watcher);
+
+    let db_thread = db_path.to_path_buf();
+    let sup_thread = suppression.clone();
+    std::thread::spawn(move || {
+        while let Ok(entry_path) = rx.recv() {
+            if let Some(msg) = process_watched_entry(&db_thread, &entry_path, &sup_thread) {
+                let db_ui = db_thread.clone();
+                let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_watchers_status_message(msg.into());
+                    if let Ok(db) = Db::open(&db_ui) {
+                        refresh_overview(&ui, &db);
+                    }
+                });
+            }
+        }
+    });
+
+    Ok(())
+}
+
+pub(crate) fn process_watched_entry(
+    db_path: &Path,
+    entry_path: &Path,
+    suppression: &SuppressionSet,
+) -> Option<String> {
+    if !entry_path.exists() {
+        return None;
+    }
+    let db = Db::open(db_path).ok()?;
+    let roots = db.list_watch_roots().ok()?;
+    let matching_root = roots
+        .into_iter()
+        .filter(|wr| wr.enabled && wr.mode == watch_mode::ACTIVE_WATCHER)
+        .find(|wr| entry_path.starts_with(Path::new(&wr.path)))?;
+
+    let size_bytes = entry_size_bytes(entry_path);
+    let rule = match engine::rules::match_rule(&db, matching_root.id, entry_path, size_bytes) {
+        Ok(Some(r)) => r,
+        Ok(None) => return None,
+        Err(err) => return Some(format!("Watcher rule check failed: {err}")),
+    };
+
+    suppression.suppress(entry_path);
+    if let Some(name) = entry_path.file_name() {
+        suppression.suppress(Path::new(&rule.target_dir).join(name));
+    }
+
+    match engine::rules::apply_rule(&db, entry_path, &rule) {
+        Ok(tx_id) => Some(format!(
+            "Auto-sorted {} via \"{}\" (tx #{tx_id}).",
+            entry_path.display(),
+            rule.name
+        )),
+        Err(err) => Some(format!(
+            "Auto-sort failed for {} ({}): {err}",
+            entry_path.display(),
+            rule.name
+        )),
+    }
+}
+
+pub(crate) fn run_all_rules_now(db_path: &Path, suppression: &SuppressionSet) -> Result<(usize, usize), String> {
+    let db = Db::open(db_path).map_err(|e| e.to_string())?;
+    let roots = db.list_watch_roots().map_err(|e| e.to_string())?;
+    let mut applied = 0usize;
+    let mut errors = 0usize;
+
+    for wr in roots.into_iter().filter(|r| r.enabled) {
+        let root_path = Path::new(&wr.path);
+        if !root_path.is_dir() {
+            continue;
+        }
+        let Ok(read_dir) = std::fs::read_dir(root_path) else {
+            errors += 1;
+            continue;
+        };
+        for entry_res in read_dir {
+            let Ok(entry) = entry_res else { continue };
+            let entry_path = entry.path();
+            if entry_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".__symling_bak"))
+            {
+                continue;
+            }
+            let size_bytes = entry_size_bytes(&entry_path);
+            match engine::rules::match_rule(&db, wr.id, &entry_path, size_bytes) {
+                Ok(Some(rule)) => {
+                    suppression.suppress(&entry_path);
+                    if let Some(name) = entry_path.file_name() {
+                        suppression.suppress(Path::new(&rule.target_dir).join(name));
+                    }
+                    match engine::rules::apply_rule(&db, &entry_path, &rule) {
+                        Ok(_) => applied += 1,
+                        Err(_) => errors += 1,
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => errors += 1,
+            }
+        }
+    }
+
+    Ok((applied, errors))
+}
+
+pub(crate) fn entry_size_bytes(path: &Path) -> u64 {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    };
+
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    let attrs = meta.file_attributes();
+    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return 0;
+    }
+    if (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 {
+        return meta.len();
+    }
+
+    let mut total: u64 = 0;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            let a = m.file_attributes();
+            if (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                continue;
+            }
+            if (a & FILE_ATTRIBUTE_DIRECTORY) != 0 {
+                stack.push(p);
+            } else {
+                total = total.saturating_add(m.len());
+            }
+        }
+    }
+    total
+}
+
