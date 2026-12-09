@@ -19,6 +19,13 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - `src/main.rs` — Thin glue: initializes DB/engine, binds Slint callbacks, runs UI. No business logic here.
 - `ui/` — Slint UI only (`fluent` style). No business logic; use `std-widgets.slint` + `Theme` tokens from `ui/theme.slint`.
 
+## Prohibitions (Do NOT)
+- Do NOT modify `src/win11.rs`, `src/disks.rs`, or `ui/titlebar.slint` unless explicitly asked.
+- Do NOT touch real user `AppData` in tests or scripts; always use `tempfile`.
+- Do NOT run `cargo clippy` or `cargo fmt` unless explicitly asked (the user runs them manually to save tokens).
+- Do NOT run `git commit`, `git push`, `git reset`, or `git checkout` unless explicitly asked.
+- Do NOT change the module architecture, add unrequested crates, or remove existing features.
+
 ## Mandatory Verification
 1. After changing `db/`, `fs/`, `engine/`, or `watcher/`: run `cargo test` (use `tempfile` for all FS tests; NEVER touch real user `AppData` in tests).
 2. After changing UI or `main.rs`: run `cargo check` (and `cargo build` if `symling.exe` is not running).

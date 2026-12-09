@@ -65,7 +65,16 @@ fn with_callbacks(f: impl FnOnce(&Win11Callbacks)) {
 unsafe fn call_orig(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let orig = ORIG_WNDPROC.load(Ordering::Relaxed);
     if orig != 0 {
-        CallWindowProcW(Some(std::mem::transmute(orig)), hwnd, msg, wparam, lparam)
+        CallWindowProcW(
+            Some(std::mem::transmute::<
+                isize,
+                unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+            >(orig)),
+            hwnd,
+            msg,
+            wparam,
+            lparam,
+        )
     } else {
         0
     }
