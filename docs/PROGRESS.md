@@ -44,8 +44,9 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
 ## Phase 2: Watchers & Auto-Sort Rules
 Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules.
 
-- [ ] **2.1 Rules CRUD (`src/db/`) & Rule Matcher (`src/engine/`)**
+- [x] **2.1 Rules CRUD (`src/db/`) & Rule Matcher (`src/engine/`)**
   - [x] **2.1a** `watch_roots` and `sort_rules` CRUD (`src/db/mod.rs`) with priority ordering and `ON DELETE CASCADE` tests
+  - [x] **2.1b** Rule matcher & executor (`src/engine/rules.rs`) for `match_rule` (glob/ext/size, priority, whitelist override) and `apply_rule` (`MoveAndLink` & `MoveOnly`)
   - **Accept:** `cargo test` passes for priority ordering, glob/ext/size matching, whitelist override
 
 - [ ] **2.2 Background Watcher (`src/watcher/`)**

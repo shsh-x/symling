@@ -2,6 +2,8 @@
 
 use crate::db::{op_code, op_state, tx_kind, tx_status, Db};
 use crate::fs::{check_locks, copy_dir_verified, create_junction, remove_junction};
+
+pub mod rules;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -25,6 +27,8 @@ pub enum EngineError {
     Locked(Vec<String>),
     NoCommittedTx,
     InvalidTxRecord(String),
+    InvalidRule(String),
+    InvalidPath(PathBuf),
     RollbackFailed {
         cause: Box<EngineError>,
         rollback_err: io::Error,
@@ -50,6 +54,8 @@ impl fmt::Display for EngineError {
             }
             Self::NoCommittedTx => write!(f, "no committed transaction available to undo"),
             Self::InvalidTxRecord(msg) => write!(f, "invalid transaction journal: {msg}"),
+            Self::InvalidRule(msg) => write!(f, "invalid sort rule: {msg}"),
+            Self::InvalidPath(p) => write!(f, "invalid path: {}", p.display()),
             Self::RollbackFailed { cause, rollback_err } => {
                 write!(f, "{cause}; rollback also failed: {rollback_err}")
             }
