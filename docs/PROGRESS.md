@@ -59,13 +59,18 @@ Goal: Monitor arbitrary user-selected folders and auto-sort/move by SQLite rules
 
 ---
 
-## Phase 3: Sandbox Installer (Zero Double-Write)
-Goal: Run installers isolated on a secondary SSD so `C:` gets zero writes, then classify created folders.
+## Phase 3: Install & Watch (Configurable Paths)
+Goal: Launch an installer (`.exe`/`.msi`), watch configurable user/system folders during installation, and let the user Move+Link or Whitelist newly created folders after completion.
 
-- [ ] **3.1 `SandboxProvider` trait & `SandboxieProvider` (`src/sandbox/`)**
-  - Configure `Sandboxie.ini` (`FileRootPath` on target SSD), launch `Start.exe /box:... /wait`
-  - Scan sandbox `AppData` diff and present Move+Link / Move / Whitelist choices
-  - **Accept:** Unit tests for ini generation & sandbox diff scanning + manual test with an installer
+- [ ] **3.1 Install & Watch Backend (`src/installer/` + `src/db/`)**
+  - Store configurable install-watch root paths in `settings` (defaults: `APPDATA`, `LOCALAPPDATA`, `LocalLow`, `Documents`, `ProgramData`)
+  - Launch `.exe` or `.msi` (`msiexec /i`), track process exit + support manual "Finish & Review"
+  - Diff/collect newly created or modified top-level folders across configured roots
+  - **Accept:** `cargo test` passes on `tempfile` roots for config persistence and folder diffing
+
+- [ ] **3.2 Install & Watch UI (`ui/installer.slint` / `Settings` + `src/main.rs`)**
+  - Configurable watched-paths list (add/remove/reset defaults) + "Install & Watch" launch & review flow (Move & Link / Whitelist)
+  - **Accept:** `cargo check` / `cargo build` passes + visual check in `--demo` and live mode
 
 ---
 

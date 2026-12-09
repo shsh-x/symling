@@ -15,7 +15,7 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - `src/fs/` — Pure filesystem operations: directory scan, size calc, lock check (`RmGetList`), copy+verify, NTFS Junction (`FSCTL_SET_REPARSE_POINT`) / Symlink. **Must NOT import `slint` or `win11`.**
 - `src/engine/` — Orchestration (`MovePlan`, Saga executor, rollback/undo, rule matcher). Depends only on `db/` and `fs/`. **Must NOT import `slint`.**
 - `src/watcher/` — Background directory watcher (`ReadDirectoryChangesW` / `notify`) with debounce and suppression set.
-- `src/sandbox/` — (Phase 3) `SandboxProvider` trait + Sandboxie-Plus adapter.
+- `src/installer/` — (Phase 3) Install & Watch runner: launches `.exe`/`.msi`, monitors configurable root paths, and collects new/modified folders for review.
 - `src/main.rs` — Thin glue: initializes DB/engine, binds Slint callbacks, runs UI. No business logic here.
 - `ui/` — Slint UI only (`fluent` style). No business logic; strictly follow WinUI 3 / Fluent 2 using `std-widgets.slint` (`Button`, `LineEdit`, `CheckBox`, `Switch`, `ComboBox`, `ScrollView`, `ProgressIndicator`, `Palette`) + `Theme` tokens from `ui/theme.slint`. Do NOT invent custom translucent colored cards/badges/borders when a standard `fluent` widget or `Theme` token fits.
 
