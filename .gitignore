@@ -42,3 +42,6 @@ $RECYCLE.BIN/
 # Environment / Local overrides
 .env
 .env.*
+
+# Development process files
+docs/CHECKLIST.md

@@ -10,7 +10,7 @@
 ## Phase 1: Core & AppData MVP
 Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another drive with NTFS Junctions, and roll back via compact Saga journal.
 
-- [ ] **1.1 Database Layer (`src/db/`)**
+- [x] **1.1 Database Layer (`src/db/`)**
   - Add `rusqlite` (bundled) to `Cargo.toml`
   - Implement schema initialization from `docs/SCHEMA.sql` (WAL mode)
   - Implement CRUD for `paths`, `whitelist`, `watch_roots`, `tx`, `ops`, `settings`
