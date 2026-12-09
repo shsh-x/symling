@@ -5,6 +5,7 @@ import { NavBar } from "navbar.slint";
 import { DiskInfo, DisksView } from "disks.slint";
 import { OverviewView, TxSummaryItem } from "overview.slint";
 import { SymlinkFolderItem, SymlinksView } from "symlinks.slint";
+import { SettingsView } from "settings.slint";
 
 export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem }
 
@@ -73,6 +74,12 @@ export component AppWindow inherits Window {
     in-out property <string> symlinks-status-banner: "";
     in-out property <[SymlinkFolderItem]> symlinks-folders: [];
 
+    // Settings state
+    in-out property <string> settings-default-target-dir: "";
+    in-out property <string> settings-db-path: "";
+    in-out property <string> settings-app-version: "";
+    in-out property <string> settings-status-message: "";
+
     callback request-drag();
     callback request-minimize();
     callback request-toggle-maximize();
@@ -82,6 +89,7 @@ export component AppWindow inherits Window {
     callback scan-symlinks-requested(string);
     callback move-and-link-requested(string, string);
     callback toggle-whitelist-requested(string, bool);
+    callback save-default-target-dir(string);
 
     title: "Symling";
     no-frame: true;
@@ -177,11 +185,12 @@ export component AppWindow inherits Window {
                                 disks: root.disks;
                             }
 
-                            if nav.active-index == 4: Text {
-                                text: "Settings — coming soon.";
-                                font-family: Theme.font-text;
-                                font-size: 14px;
-                                color: Theme.text-secondary;
+                            if nav.active-index == 4: SettingsView {
+                                default-target-dir <=> root.settings-default-target-dir;
+                                db-path: root.settings-db-path;
+                                app-version: root.settings-app-version;
+                                status-message: root.settings-status-message;
+                                save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
                             }
                         }
                     }

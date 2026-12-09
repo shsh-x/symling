@@ -35,7 +35,7 @@ Goal: Safely scan `AppData`, manage whitelist in SQLite, move folders to another
   - [x] Add `--demo` flag for testing extreme UI states (long paths, 0%/100%, errors)
   - **Accept:** `cargo check` / `cargo build` passes + visual check in app
 
-- [ ] **1.4b UI: `Settings` page**
+- [x] **1.4b UI: `Settings` page**
   - Configure default target store directory (saved in `settings` table) and show DB path / app version
   - **Accept:** `cargo check` / `cargo build` passes + visual check in app
 

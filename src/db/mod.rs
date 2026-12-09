@@ -320,6 +320,27 @@ impl Db {
         })?;
         rows.collect()
     }
+
+    /// Reads a setting value by `key` from `settings`, returning `None` if absent.
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// Inserts or updates a setting value in `settings`.
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
 }
 
 /// Normalizes a Windows path: converts `/` to `\`, collapses duplicate separators
@@ -473,5 +494,25 @@ mod tests {
         assert_eq!(ops[1].seq, 1);
         assert_eq!(ops[1].op, op_code::CREATE_JUNCTION);
         assert_eq!(ops[1].state, op_state::DONE);
+    }
+
+    #[test]
+    fn settings_get_and_set_roundtrip() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.get_setting("default_target_dir").unwrap(), None);
+
+        db.set_setting("default_target_dir", r"D:\SymlingStore")
+            .unwrap();
+        assert_eq!(
+            db.get_setting("default_target_dir").unwrap().as_deref(),
+            Some(r"D:\SymlingStore")
+        );
+
+        db.set_setting("default_target_dir", r"E:\Archive")
+            .unwrap();
+        assert_eq!(
+            db.get_setting("default_target_dir").unwrap().as_deref(),
+            Some(r"E:\Archive")
+        );
     }
 }

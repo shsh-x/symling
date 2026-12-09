@@ -170,11 +170,44 @@ fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
 
     ui.set_symlinks_selected_preset("roaming".into());
     ui.set_symlinks_root_path(roaming.clone().into());
-    ui.set_symlinks_target_base_dir(default_target_base.into());
+    ui.set_settings_db_path(db_path.to_string_lossy().into_owned().into());
+    ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
 
+    let mut effective_target_base = default_target_base;
     if let Ok(db) = Db::open(&db_path) {
         refresh_overview(ui, &db);
+        if let Ok(Some(saved)) = db.get_setting("default_target_dir") {
+            let trimmed = saved.trim();
+            if !trimmed.is_empty() {
+                effective_target_base = trimmed.to_string();
+            }
+        }
     }
+    ui.set_symlinks_target_base_dir(effective_target_base.clone().into());
+    ui.set_settings_default_target_dir(effective_target_base.into());
+
+    let ui_weak = ui.as_weak();
+    let db_path_settings = db_path.clone();
+    ui.on_save_default_target_dir(move |dir| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let trimmed = dir.trim().to_string();
+        if trimmed.is_empty() {
+            ui.set_settings_status_message("Enter a valid target directory.".into());
+            return;
+        }
+        match Db::open(&db_path_settings).and_then(|db| db.set_setting("default_target_dir", &trimmed)) {
+            Ok(()) => {
+                ui.set_settings_default_target_dir(trimmed.clone().into());
+                ui.set_symlinks_target_base_dir(trimmed.clone().into());
+                ui.set_settings_status_message(
+                    format!("Saved default target directory: {trimmed}").into(),
+                );
+            }
+            Err(err) => {
+                ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+            }
+        }
+    });
 
     let ui_weak = ui.as_weak();
     ui.on_select_symlink_preset(move |preset| {
@@ -376,6 +409,9 @@ fn setup_demo_mode(ui: &AppWindow) {
     ui.set_symlinks_selected_preset("roaming".into());
     ui.set_symlinks_root_path("C:\\Users\\Administrator\\AppData\\Roaming".into());
     ui.set_symlinks_target_base_dir("D:\\SymlingStore".into());
+    ui.set_settings_default_target_dir("D:\\SymlingStore".into());
+    ui.set_settings_db_path("C:\\Users\\Administrator\\AppData\\Local\\Symling\\symling.db".into());
+    ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_symlinks_status_banner(
         "Demo mode (--demo): showing extreme paths, 0 B, 150 GB, Locked, Junction, and Whitelisted states."
             .into(),
@@ -614,6 +650,22 @@ fn setup_demo_mode(ui: &AppWindow) {
                 format!("Demo mode: simulated Undo for transaction #{id}.").into(),
             );
         }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_save_default_target_dir(move |dir| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let trimmed = dir.trim().to_string();
+        if trimmed.is_empty() {
+            ui.set_settings_status_message("Enter a valid target directory.".into());
+            return;
+        }
+        ui.set_settings_default_target_dir(trimmed.clone().into());
+        ui.set_symlinks_target_base_dir(trimmed.clone().into());
+        ui.set_settings_status_message(
+            format!("Demo mode: updated default target directory to {trimmed} (not saved to disk).")
+                .into(),
+        );
     });
 }
 
