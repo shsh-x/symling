@@ -16,7 +16,8 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - `src/engine/` — Orchestration (`MovePlan`, Saga executor, rollback/undo, rule matcher). Depends only on `db/` and `fs/`. **Must NOT import `slint`.**
 - `src/watcher/` — Background directory watcher (`ReadDirectoryChangesW` / `notify`) with debounce and suppression set.
 - `src/installer/` — (Phase 3) Install & Watch runner: launches `.exe`/`.msi`, monitors configurable root paths, and collects new/modified folders for review.
-- `src/main.rs` — Thin glue: initializes DB/engine, binds Slint callbacks, runs UI. No business logic here.
+- `src/app/` — UI glue & Slint callback bindings (`core.rs`, `watchers.rs`, `installer.rs`, `demo.rs`). No business logic here.
+- `src/main.rs` — Thin entrypoint: initializes window, `win11::CbtHookGuard`, and delegates to `src/app/`.
 - `ui/` — Slint UI only (`fluent` style). No business logic; strictly follow WinUI 3 / Fluent 2 using `std-widgets.slint` (`Button`, `LineEdit`, `CheckBox`, `Switch`, `ComboBox`, `ScrollView`, `ProgressIndicator`, `Palette`) + `Theme` tokens from `ui/theme.slint`. Do NOT invent custom translucent colored cards/badges/borders when a standard `fluent` widget or `Theme` token fits.
 
 ## Prohibitions (Do NOT)
@@ -25,7 +26,6 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - Do NOT run `cargo clippy` or `cargo fmt` unless explicitly asked (the user runs them manually to save tokens).
 - Do NOT run `git commit`, `git push`, `git reset`, or `git checkout` unless explicitly asked.
 - Do NOT change the module architecture, add unrequested crates, or remove existing features.
-- Do NOT add confirmation modals or auto-undo on Whitelist yet — UI polish and modal dialogs are deferred to Phase 4 (Post-MVP).
 
 ## Mandatory Verification
 1. After changing `db/`, `fs/`, `engine/`, or `watcher/`: run `cargo test` (use `tempfile` for all FS tests; NEVER touch real user `AppData` in tests).

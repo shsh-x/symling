@@ -74,11 +74,27 @@ Goal: Launch an installer (`.exe`/`.msi`), watch configurable user/system folder
 
 ---
 
-## Phase 4: Post-MVP UI Polish & Modals
-Goal: Bring all screens to strict WinUI 3 / Fluent 2 visual polish and add confirmation dialogs.
+## Phase 4: Post-MVP UX, Features & WinUI 3 Polish
+Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, confirmation modals, smart whitelist, and bring all screens to strict WinUI 3 / Fluent 2 polish.
 
-- [ ] **4.1 Strict WinUI 3 UI Pass**
-  - Replace ad-hoc translucent/colored-border elements with clean Fluent 2 / `std-widgets.slint` controls and `Theme` tokens
-- [ ] **4.2 Modal Dialogs & Smart Whitelist**
-  - Confirmation modals for destructive/move actions
-  - Whitelist button on an already-linked folder offers "Add to whitelist & restore folder back"
+- [ ] **4.0 Slice `src/main.rs` into `src/app/`**
+  - Extract UI glue from `src/main.rs` (2123 lines) into `src/app/{mod.rs, core.rs, watchers.rs, installer.rs, demo.rs}` with zero logic changes
+- [ ] **4.1 Selective History Undo (`src/engine/` + `Overview`)**
+  - Support `undo_tx(tx_id)` for specific committed transactions (with safety checks for path conflicts / subsequent ops), not only `undo_last_tx()`
+- [ ] **4.2 Extended Settings, Hints & Hover Tooltips**
+  - Expand `Settings` (behavior/safety/UI options), add concise contextual hints, and show full paths/names in tooltips on hover when truncated
+- [ ] **4.3 Confirmation Modals & Smart Whitelist**
+  - Reusable Fluent `ConfirmDialog` for destructive/move/undo actions
+  - Whitelist button on an already-linked folder offers "Restore folder back & add to whitelist"
+- [ ] **4.4 Strict WinUI 3 / Fluent 2 Visual Pass**
+  - Expand `ui/theme.slint` tokens, align spacing/headers/action placement across all pages, remove ad-hoc translucent/colored-border elements, verify Light/Dark & `--demo`
+
+---
+
+## Phase 5: Release Packaging & Auto-Updater
+Goal: Deliver a cohesive WinUI 3 release experience after core features and UI are polished.
+
+- [ ] **5.1 Custom WinUI 3 Installer**
+  - Compact, narrow Mica/Fluent installer window (no empty square box) with an expandable bottom log drawer to view live/post-install details
+- [ ] **5.2 Seamless Startup Auto-Updater**
+  - Near-instant silent update on app launch for regular releases; if marked as a significant release, pause and show a concise summary of changes and UX adjustments before updating
