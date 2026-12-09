@@ -116,6 +116,7 @@ export component AppWindow inherits Window {
     callback request-toggle-maximize();
     callback request-close();
     callback undo-last-requested();
+    callback undo-tx(int);
     callback select-symlink-preset(string);
     callback scan-symlinks-requested(string);
     callback move-and-link-requested(string, string);
@@ -206,6 +207,7 @@ export component AppWindow inherits Window {
                                 status-message: root.overview-status-message;
                                 recent-txs: root.overview-recent-txs;
                                 undo-last-requested => { root.undo-last-requested(); }
+                                undo-tx(tx_id) => { root.undo-tx(tx_id); }
                                 open-symlinks-requested => { nav.active-index = 3; }
                             }
 

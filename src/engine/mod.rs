@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use crate::db::{op_code, op_state, tx_kind, tx_status, Db};
-use crate::fs::{check_locks, copy_dir_verified, create_junction, remove_junction};
+use crate::db::{op_code, op_state, tx_kind, tx_status, Db, OpRecord};
+use crate::fs::{check_locks, copy_dir_verified, create_junction, read_junction_target, remove_junction};
 
 pub mod rules;
 use std::fmt;
@@ -26,6 +26,12 @@ pub enum EngineError {
     BackupExists(PathBuf),
     Locked(Vec<String>),
     NoCommittedTx,
+    TxNotFound(i64),
+    TxNotCommitted {
+        tx_id: i64,
+        status: i64,
+    },
+    UndoConflict(String),
     InvalidTxRecord(String),
     InvalidRule(String),
     InvalidPath(PathBuf),
@@ -53,6 +59,11 @@ impl fmt::Display for EngineError {
                 write!(f, "files are locked by running processes: {}", procs.join(", "))
             }
             Self::NoCommittedTx => write!(f, "no committed transaction available to undo"),
+            Self::TxNotFound(id) => write!(f, "transaction #{id} not found"),
+            Self::TxNotCommitted { tx_id, status } => {
+                write!(f, "transaction #{tx_id} is not committed (status {status})")
+            }
+            Self::UndoConflict(msg) => write!(f, "cannot undo transaction: {msg}"),
             Self::InvalidTxRecord(msg) => write!(f, "invalid transaction journal: {msg}"),
             Self::InvalidRule(msg) => write!(f, "invalid sort rule: {msg}"),
             Self::InvalidPath(p) => write!(f, "invalid path: {}", p.display()),
@@ -208,24 +219,120 @@ where
     Ok(tx_id)
 }
 
-/// Rolls back the most recent `Committed` transaction:
-/// removes the junction at `src`, restores `dst` back to `src`, removes `dst`,
-/// and marks `tx` as `RolledBack`.
+/// Rolls back the most recent `Committed` transaction by delegating to [`undo_tx`].
 pub fn undo_last_tx(db: &Db) -> Result<()> {
     let tx = db
         .get_last_committed_tx()?
         .ok_or(EngineError::NoCommittedTx)?;
+    undo_tx(db, tx.id)?;
+    Ok(())
+}
+
+/// Rolls back a specific `Committed` transaction (`tx_id`):
+/// verifies status, path conflicts, and file locks before modifying disk,
+/// restores `dst` back to `src`, removes `dst`, and marks `tx` as `RolledBack`.
+pub fn undo_tx(db: &Db, tx_id: i64) -> Result<i64> {
+    let tx = db.get_tx(tx_id)?.ok_or(EngineError::TxNotFound(tx_id))?;
+    if tx.status != tx_status::COMMITTED {
+        return Err(EngineError::TxNotCommitted {
+            tx_id,
+            status: tx.status,
+        });
+    }
+
     let ops = db.get_tx_ops(tx.id)?;
+    let (src, dst, is_junction_tx) = resolve_undo_paths(db, tx.kind, &ops)?;
 
-    let junction_op = ops
+    let dst_meta = fs::symlink_metadata(&dst).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            EngineError::UndoConflict(format!("destination no longer exists: {}", dst.display()))
+        } else {
+            EngineError::Io(err)
+        }
+    })?;
+    if (dst_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(EngineError::UndoConflict(format!(
+            "destination is a reparse point/junction (possibly moved by a later transaction): {}",
+            dst.display()
+        )));
+    }
+    let dst_is_dir = (dst_meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY) != 0;
+
+    if is_junction_tx {
+        if !dst_is_dir {
+            return Err(EngineError::UndoConflict(format!(
+                "destination is not a directory: {}",
+                dst.display()
+            )));
+        }
+        validate_junction_src(&src, &dst)?;
+    } else if fs::symlink_metadata(&src).is_ok() {
+        return Err(EngineError::UndoConflict(format!(
+            "source path already exists: {}",
+            src.display()
+        )));
+    }
+
+    let locks = check_locks(&dst)?;
+    if !locks.is_empty() {
+        return Err(EngineError::Locked(locks));
+    }
+
+    if is_junction_tx {
+        remove_junction(&src)?;
+        if let Err(err) = copy_dir_verified(&dst, &src) {
+            // Restore junction so the user is not left with a broken link.
+            let _ = fs::remove_dir_all(&src);
+            let _ = create_junction(&src, &dst);
+            return Err(EngineError::Io(err));
+        }
+        fs::remove_dir_all(&dst)?;
+    } else if dst_is_dir {
+        if let Err(err) = copy_dir_verified(&dst, &src) {
+            let _ = fs::remove_dir_all(&src);
+            return Err(EngineError::Io(err));
+        }
+        fs::remove_dir_all(&dst)?;
+    } else {
+        if let Err(err) = rules::copy_file_verified(&dst, &src, dst_meta.len()) {
+            let _ = fs::remove_file(&src);
+            return Err(EngineError::Io(err));
+        }
+        fs::remove_file(&dst)?;
+    }
+
+    for op in &ops {
+        if op.state == op_state::DONE {
+            db.update_op_state(op.id, op_state::REVERTED)?;
+        }
+    }
+    db.update_tx_status(tx.id, tx_status::ROLLED_BACK)?;
+
+    Ok(tx.id)
+}
+
+fn resolve_undo_paths(db: &Db, kind: i64, ops: &[OpRecord]) -> Result<(PathBuf, PathBuf, bool)> {
+    let (target_op_code, is_junction_tx) = match kind {
+        tx_kind::MOVE_AND_LINK => (op_code::CREATE_JUNCTION, true),
+        tx_kind::MOVE_ONLY => (op_code::COPY_DIR, false),
+        other => {
+            return Err(EngineError::InvalidTxRecord(format!(
+                "unsupported transaction kind for undo: {other}"
+            )));
+        }
+    };
+
+    let op = ops
         .iter()
-        .find(|op| op.op == op_code::CREATE_JUNCTION)
-        .ok_or_else(|| EngineError::InvalidTxRecord("missing CREATE_JUNCTION op".into()))?;
+        .find(|op| op.op == target_op_code)
+        .ok_or_else(|| {
+            EngineError::InvalidTxRecord(format!("missing op code {target_op_code}"))
+        })?;
 
-    let src_id = junction_op
+    let src_id = op
         .src_id
         .ok_or_else(|| EngineError::InvalidTxRecord("missing src_id".into()))?;
-    let dst_id = junction_op
+    let dst_id = op
         .dst_id
         .ok_or_else(|| EngineError::InvalidTxRecord("missing dst_id".into()))?;
 
@@ -236,24 +343,42 @@ pub fn undo_last_tx(db: &Db) -> Result<()> {
         .get_path(dst_id)?
         .ok_or_else(|| EngineError::InvalidTxRecord("dst path not found in paths".into()))?;
 
-    let src = PathBuf::from(&src_str);
-    let dst = PathBuf::from(&dst_str);
+    Ok((PathBuf::from(src_str), PathBuf::from(dst_str), is_junction_tx))
+}
 
-    remove_junction(&src)?;
-    if let Err(err) = copy_dir_verified(&dst, &src) {
-        // Restore junction so the user is not left with a broken link.
-        let _ = fs::remove_dir_all(&src);
-        let _ = create_junction(&src, &dst);
-        return Err(EngineError::Io(err));
+fn validate_junction_src(src: &Path, dst: &Path) -> Result<()> {
+    let src_meta = fs::symlink_metadata(src).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            EngineError::UndoConflict(format!(
+                "expected junction at source is missing: {}",
+                src.display()
+            ))
+        } else {
+            EngineError::Io(err)
+        }
+    })?;
+
+    if (src_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+        return Err(EngineError::UndoConflict(format!(
+            "source is no longer a junction: {}",
+            src.display()
+        )));
     }
-    fs::remove_dir_all(&dst)?;
 
-    for op in &ops {
-        if op.state == op_state::DONE {
-            db.update_op_state(op.id, op_state::REVERTED)?;
+    if let Some(target) = read_junction_target(src)? {
+        let same_target = match (fs::canonicalize(&target), fs::canonicalize(dst)) {
+            (Ok(t), Ok(d)) => t == d,
+            _ => target == dst,
+        };
+        if !same_target {
+            return Err(EngineError::UndoConflict(format!(
+                "junction at {} points to {} instead of {}",
+                src.display(),
+                target.display(),
+                dst.display()
+            )));
         }
     }
-    db.update_tx_status(tx.id, tx_status::ROLLED_BACK)?;
 
     Ok(())
 }

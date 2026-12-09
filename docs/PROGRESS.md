@@ -79,7 +79,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 
 - [x] **4.0 Slice `src/main.rs` into `src/app/`**
   - Extract UI glue from `src/main.rs` (2123 lines) into `src/app/{mod.rs, core.rs, watchers.rs, installer.rs, demo.rs}` with zero logic changes
-- [ ] **4.1 Selective History Undo (`src/engine/` + `Overview`)**
+- [x] **4.1 Selective History Undo (`src/engine/` + `Overview`)**
   - Support `undo_tx(tx_id)` for specific committed transactions (with safety checks for path conflicts / subsequent ops), not only `undo_last_tx()`
 - [ ] **4.2 Extended Settings, Hints & Hover Tooltips**
   - Expand `Settings` (behavior/safety/UI options), add concise contextual hints, and show full paths/names in tooltips on hover when truncated

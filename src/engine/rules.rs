@@ -180,7 +180,7 @@ fn execute_move_only(db: &Db, src: &Path, dst: &Path) -> Result<i64> {
     Ok(tx_id)
 }
 
-fn copy_file_verified(src: &Path, dst: &Path, expected_len: u64) -> io::Result<()> {
+pub(super) fn copy_file_verified(src: &Path, dst: &Path, expected_len: u64) -> io::Result<()> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
     }

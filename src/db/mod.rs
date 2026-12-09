@@ -292,6 +292,26 @@ impl Db {
         Ok(())
     }
 
+    /// Returns a transaction by `tx_id`, if present.
+    pub fn get_tx(&self, tx_id: i64) -> Result<Option<TxRecord>> {
+        self.conn
+            .query_row(
+                "SELECT id, ts, kind, status
+                 FROM tx
+                 WHERE id = ?1",
+                params![tx_id],
+                |row| {
+                    Ok(TxRecord {
+                        id: row.get(0)?,
+                        ts: row.get(1)?,
+                        kind: row.get(2)?,
+                        status: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
     /// Returns the most recent transaction with `Committed` status, if any.
     pub fn get_last_committed_tx(&self) -> Result<Option<TxRecord>> {
         self.conn

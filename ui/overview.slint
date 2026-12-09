@@ -52,6 +52,8 @@ component StatCard inherits Rectangle {
 
 component TxRow inherits Rectangle {
     in property <TxSummaryItem> tx;
+    in property <bool> is-busy: false;
+    callback undo-requested();
 
     background: Palette.alternate-background;
     border-color: Theme.content-border;
@@ -101,35 +103,46 @@ component TxRow inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: 22px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
-                : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a444 : #c42b1c44)
-                : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff44 : #005fb844)
-                : Theme.content-border;
-            background: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
-                : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a41f : #c42b1c14)
-                : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff1f : #005fb814)
-                : (Theme.is-dark ? #ffffff0d : #00000008);
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
 
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
+            Rectangle {
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
+                    : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a444 : #c42b1c44)
+                    : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff44 : #005fb844)
+                    : Theme.content-border;
+                background: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
+                    : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a41f : #c42b1c14)
+                    : root.tx.status-kind == "pending" ? (Theme.is-dark ? #60cdff1f : #005fb814)
+                    : (Theme.is-dark ? #ffffff0d : #00000008);
 
-                Text {
-                    text: root.tx.status-text;
-                    font-family: Theme.font-text;
-                    font-size: 11px;
-                    font-weight: 600;
-                    color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
-                        : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a4 : #c42b1c)
-                        : root.tx.status-kind == "pending" ? Theme.accent
-                        : Theme.text-secondary;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+
+                    Text {
+                        text: root.tx.status-text;
+                        font-family: Theme.font-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: root.tx.status-kind == "committed" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
+                            : root.tx.status-kind == "failed" ? (Theme.is-dark ? #ff99a4 : #c42b1c)
+                            : root.tx.status-kind == "pending" ? Theme.accent
+                            : Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
                 }
+            }
+
+            if root.tx.status-kind == "committed": Button {
+                text: "Undo";
+                enabled: !root.is-busy;
+                clicked => { root.undo-requested(); }
             }
         }
     }
@@ -146,6 +159,7 @@ export component OverviewView inherits VerticalLayout {
     in property <[TxSummaryItem]> recent-txs: [];
 
     callback undo-last-requested();
+    callback undo-tx(int);
     callback open-symlinks-requested();
 
     spacing: 16px;
@@ -288,5 +302,7 @@ export component OverviewView inherits VerticalLayout {
 
     for tx in root.recent-txs: TxRow {
         tx: tx;
+        is-busy: root.is-busy;
+        undo-requested => { root.undo-tx(tx.id); }
     }
 }

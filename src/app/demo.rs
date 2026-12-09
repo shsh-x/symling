@@ -224,31 +224,15 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
 
     let ui_weak = ui.as_weak();
     ui.on_undo_last_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let tx_model = ui.get_overview_recent_txs();
-        let mut updated = Vec::with_capacity(tx_model.row_count());
-        let mut undone_id: Option<i32> = None;
-        let mut has_remaining_committed = false;
-
-        for i in 0..tx_model.row_count() {
-            if let Some(mut tx) = tx_model.row_data(i) {
-                if undone_id.is_none() && tx.status_kind.as_str() == "committed" {
-                    tx.status_kind = "rolled_back".into();
-                    tx.status_text = "Rolled Back".into();
-                    undone_id = Some(tx.id);
-                } else if tx.status_kind.as_str() == "committed" {
-                    has_remaining_committed = true;
-                }
-                updated.push(tx);
-            }
+        if let Some(ui) = ui_weak.upgrade() {
+            simulate_demo_undo(&ui, None);
         }
-        ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(updated))));
-        ui.set_overview_can_undo(has_remaining_committed);
-        if let Some(id) = undone_id {
-            ui.set_overview_moved_count((ui.get_overview_moved_count() - 1).max(0));
-            ui.set_overview_status_message(
-                format!("Demo mode: simulated Undo for transaction #{id}.").into(),
-            );
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_undo_tx(move |tx_id| {
+        if let Some(ui) = ui_weak.upgrade() {
+            simulate_demo_undo(&ui, Some(tx_id));
         }
     });
 
@@ -271,6 +255,38 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
 
     setup_demo_watchers(ui);
     setup_demo_installer(ui);
+}
+
+fn simulate_demo_undo(ui: &AppWindow, target_tx_id: Option<i32>) {
+    let tx_model = ui.get_overview_recent_txs();
+    let mut updated = Vec::with_capacity(tx_model.row_count());
+    let mut undone_id: Option<i32> = None;
+    let mut has_remaining_committed = false;
+
+    for i in 0..tx_model.row_count() {
+        if let Some(mut tx) = tx_model.row_data(i) {
+            let matches_target = match target_tx_id {
+                Some(id) => tx.id == id,
+                None => undone_id.is_none(),
+            };
+            if matches_target && tx.status_kind.as_str() == "committed" {
+                tx.status_kind = "rolled_back".into();
+                tx.status_text = "Rolled Back".into();
+                undone_id = Some(tx.id);
+            } else if tx.status_kind.as_str() == "committed" {
+                has_remaining_committed = true;
+            }
+            updated.push(tx);
+        }
+    }
+    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(updated))));
+    ui.set_overview_can_undo(has_remaining_committed);
+    if let Some(id) = undone_id {
+        ui.set_overview_moved_count((ui.get_overview_moved_count() - 1).max(0));
+        ui.set_overview_status_message(
+            format!("Demo mode: simulated Undo for transaction #{id}.").into(),
+        );
+    }
 }
 
 fn setup_demo_watchers(ui: &AppWindow) {

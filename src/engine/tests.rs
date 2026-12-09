@@ -119,3 +119,88 @@ fn junction_failure_rolls_back_backup_and_cleans_dst() {
     assert!(!backup_path_for(&src).exists());
     assert!(db.get_last_committed_tx().unwrap().is_none());
 }
+
+#[test]
+fn undo_tx_older_committed_when_multiple_exist() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    let src1 = tmp.path().join("AppData").join("OlderApp");
+    let dst1 = tmp.path().join("Store").join("OlderApp");
+    seed_sample_dir(&src1);
+
+    let src2 = tmp.path().join("AppData").join("NewerApp");
+    let dst2 = tmp.path().join("Store").join("NewerApp");
+    seed_sample_dir(&src2);
+
+    let tx1 = execute_move_and_link(&db, &src1, &dst1).unwrap();
+    let tx2 = execute_move_and_link(&db, &src2, &dst2).unwrap();
+
+    // Undo older tx1 while keeping newer tx2 intact.
+    let undone = undo_tx(&db, tx1).unwrap();
+    assert_eq!(undone, tx1);
+
+    let meta1 = fs::symlink_metadata(&src1).unwrap();
+    assert_eq!(meta1.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT, 0);
+    assert!(!dst1.exists());
+    assert_eq!(fs::read(src1.join("root.txt")).unwrap(), b"hello symling");
+    assert_eq!(db.get_tx(tx1).unwrap().unwrap().status, tx_status::ROLLED_BACK);
+    assert!(db
+        .get_tx_ops(tx1)
+        .unwrap()
+        .iter()
+        .all(|o| o.state == op_state::REVERTED));
+
+    // Newer tx2 remains committed and linked.
+    let meta2 = fs::symlink_metadata(&src2).unwrap();
+    assert_ne!(meta2.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT, 0);
+    assert!(dst2.exists());
+    assert_eq!(db.get_last_committed_tx().unwrap().unwrap().id, tx2);
+}
+
+#[test]
+fn undo_tx_rejects_already_rolled_back_and_missing_tx() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    assert!(matches!(undo_tx(&db, 9999), Err(EngineError::TxNotFound(9999))));
+
+    let src = tmp.path().join("AppData").join("OnceApp");
+    let dst = tmp.path().join("Store").join("OnceApp");
+    seed_sample_dir(&src);
+
+    let tx_id = execute_move_and_link(&db, &src, &dst).unwrap();
+    undo_tx(&db, tx_id).unwrap();
+
+    let err = undo_tx(&db, tx_id).unwrap_err();
+    assert!(matches!(
+        err,
+        EngineError::TxNotCommitted {
+            tx_id: id,
+            status: tx_status::ROLLED_BACK
+        } if id == tx_id
+    ));
+}
+
+#[test]
+fn undo_tx_rejects_conflicting_regular_folder_at_src() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    let src = tmp.path().join("AppData").join("ConflictApp");
+    let dst = tmp.path().join("Store").join("ConflictApp");
+    seed_sample_dir(&src);
+
+    let tx_id = execute_move_and_link(&db, &src, &dst).unwrap();
+
+    // User removes junction and creates a regular folder at src.
+    remove_junction(&src).unwrap();
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("local_only.txt"), b"conflict").unwrap();
+
+    let err = undo_tx(&db, tx_id).unwrap_err();
+    assert!(matches!(err, EngineError::UndoConflict(_)));
+    assert_eq!(fs::read(src.join("local_only.txt")).unwrap(), b"conflict");
+    assert!(dst.exists());
+    assert_eq!(db.get_tx(tx_id).unwrap().unwrap().status, tx_status::COMMITTED);
+}

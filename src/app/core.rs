@@ -223,49 +223,69 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let ui_weak = ui.as_weak();
     let db_path_undo = db_path.clone();
     ui.on_undo_last_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let root_str = ui.get_symlinks_root_path().to_string();
-        ui.set_symlinks_is_busy(true);
-        ui.set_overview_status_message("Rolling back last transaction...".into());
+        if let Some(ui) = ui_weak.upgrade() {
+            spawn_undo(&ui, &db_path_undo, None);
+        }
+    });
 
-        let ui_done = ui.as_weak();
-        let db_path_thread = db_path_undo.clone();
-        std::thread::spawn(move || {
-            let outcome = (|| -> Result<(), String> {
-                let db = Db::open(&db_path_thread).map_err(|e| e.to_string())?;
-                engine::undo_last_tx(&db).map_err(|e| e.to_string())
-            })();
-
-            let rescanned = if !root_str.is_empty() {
-                scan_folders_with_status(&db_path_thread, Path::new(&root_str)).ok()
-            } else {
-                None
-            };
-
-            let _ = ui_done.upgrade_in_event_loop(move |ui| {
-                ui.set_symlinks_is_busy(false);
-                match outcome {
-                    Ok(()) => {
-                        ui.set_overview_status_message(
-                            "Last transaction rolled back successfully.".into(),
-                        );
-                    }
-                    Err(err) => {
-                        ui.set_overview_status_message(format!("Undo failed: {err}").into());
-                    }
-                }
-                if let Some(items) = rescanned {
-                    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
-                }
-                if let Ok(db) = Db::open(&db_path_thread) {
-                    refresh_overview(&ui, &db);
-                }
-            });
-        });
+    let ui_weak = ui.as_weak();
+    let db_path_undo_tx = db_path.clone();
+    ui.on_undo_tx(move |tx_id| {
+        if let Some(ui) = ui_weak.upgrade() {
+            spawn_undo(&ui, &db_path_undo_tx, Some(i64::from(tx_id)));
+        }
     });
 
     bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression);
     bind_installer_callbacks(ui, db_path);
+}
+
+fn spawn_undo(ui: &AppWindow, db_path: &Path, tx_id: Option<i64>) {
+    let root_str = ui.get_symlinks_root_path().to_string();
+    ui.set_symlinks_is_busy(true);
+    let pending_msg = match tx_id {
+        Some(id) => format!("Rolling back transaction #{id}..."),
+        None => "Rolling back last transaction...".to_string(),
+    };
+    ui.set_overview_status_message(pending_msg.into());
+
+    let ui_done = ui.as_weak();
+    let db_path_thread = db_path.to_path_buf();
+    std::thread::spawn(move || {
+        let outcome = (|| -> Result<String, String> {
+            let db = Db::open(&db_path_thread).map_err(|e| e.to_string())?;
+            match tx_id {
+                Some(id) => {
+                    engine::undo_tx(&db, id).map_err(|e| e.to_string())?;
+                    Ok(format!("Transaction #{id} rolled back successfully."))
+                }
+                None => {
+                    engine::undo_last_tx(&db).map_err(|e| e.to_string())?;
+                    Ok("Last transaction rolled back successfully.".to_string())
+                }
+            }
+        })();
+
+        let rescanned = if !root_str.is_empty() {
+            scan_folders_with_status(&db_path_thread, Path::new(&root_str)).ok()
+        } else {
+            None
+        };
+
+        let _ = ui_done.upgrade_in_event_loop(move |ui| {
+            ui.set_symlinks_is_busy(false);
+            match outcome {
+                Ok(msg) => ui.set_overview_status_message(msg.into()),
+                Err(err) => ui.set_overview_status_message(format!("Undo failed: {err}").into()),
+            }
+            if let Some(items) = rescanned {
+                ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
+            }
+            if let Ok(db) = Db::open(&db_path_thread) {
+                refresh_overview(&ui, &db);
+            }
+        });
+    });
 }
 
 pub(crate) fn resolve_db_path() -> PathBuf {
