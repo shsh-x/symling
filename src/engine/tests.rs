@@ -204,3 +204,48 @@ fn undo_tx_rejects_conflicting_regular_folder_at_src() {
     assert!(dst.exists());
     assert_eq!(db.get_tx(tx_id).unwrap().unwrap().status, tx_status::COMMITTED);
 }
+
+#[test]
+fn restore_and_whitelist_via_committed_tx() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    let src = tmp.path().join("AppData").join("SmartApp");
+    let dst = tmp.path().join("Store").join("SmartApp");
+    seed_sample_dir(&src);
+
+    let tx_id = execute_move_and_link(&db, &src, &dst).unwrap();
+    assert_eq!(find_committed_tx_for_src(&db, &src).unwrap(), Some(tx_id));
+
+    let restored_tx = restore_and_whitelist(&db, &src, "Smart whitelist").unwrap();
+    assert_eq!(restored_tx, Some(tx_id));
+    assert!(read_junction_target(&src).unwrap().is_none());
+    assert!(!dst.exists());
+    assert_eq!(fs::read(src.join("root.txt")).unwrap(), b"hello symling");
+    assert!(db.is_whitelisted(&src.to_string_lossy()).unwrap());
+    assert_eq!(
+        db.get_tx(tx_id).unwrap().unwrap().status,
+        tx_status::ROLLED_BACK
+    );
+}
+
+#[test]
+fn restore_and_whitelist_via_standalone_junction() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    let src = tmp.path().join("AppData").join("ExternalLink");
+    let dst = tmp.path().join("Store").join("ExternalLink");
+    seed_sample_dir(&dst);
+    fs::create_dir_all(src.parent().unwrap()).unwrap();
+    create_junction(&src, &dst).unwrap();
+
+    assert_eq!(find_committed_tx_for_src(&db, &src).unwrap(), None);
+
+    let restored_tx = restore_and_whitelist(&db, &src, "Smart whitelist").unwrap();
+    assert_eq!(restored_tx, None);
+    assert!(read_junction_target(&src).unwrap().is_none());
+    assert!(!dst.exists());
+    assert_eq!(fs::read(src.join("root.txt")).unwrap(), b"hello symling");
+    assert!(db.is_whitelisted(&src.to_string_lossy()).unwrap());
+}

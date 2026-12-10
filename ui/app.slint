@@ -9,6 +9,7 @@ import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 import { InstallDetectedItem, InstallerView } from "installer.slint";
 import { TooltipOverlay } from "tooltip.slint";
+import { ConfirmDialog } from "confirm_dialog.slint";
 
 export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
 
@@ -121,6 +122,15 @@ export component AppWindow inherits Window {
     in-out property <bool> installer-has-reviewed: false;
     in-out property <string> installer-status-message: "";
 
+    // ConfirmDialog state
+    in-out property <bool> confirm-open: false;
+    in-out property <string> confirm-title: "";
+    in-out property <string> confirm-message: "";
+    in-out property <string> confirm-detail: "";
+    in-out property <string> confirm-primary-text: "Confirm";
+    in-out property <string> confirm-secondary-text: "";
+    in-out property <string> confirm-cancel-text: "Cancel";
+
     callback request-drag();
     callback request-minimize();
     callback request-toggle-maximize();
@@ -151,6 +161,9 @@ export component AppWindow inherits Window {
     callback installer-add-watch-path-requested(string);
     callback installer-remove-watch-path-requested(int);
     callback installer-reset-defaults-requested();
+    callback confirm-primary-clicked();
+    callback confirm-secondary-clicked();
+    callback confirm-cancel-clicked();
 
     title: "Symling";
     no-frame: true;
@@ -312,6 +325,19 @@ export component AppWindow inherits Window {
             }
         }
     }
+    }
+
+    ConfirmDialog {
+        is-open: root.confirm-open;
+        title: root.confirm-title;
+        message: root.confirm-message;
+        detail: root.confirm-detail;
+        primary-text: root.confirm-primary-text;
+        secondary-text: root.confirm-secondary-text;
+        cancel-text: root.confirm-cancel-text;
+        primary-clicked => { root.confirm-primary-clicked(); }
+        secondary-clicked => { root.confirm-secondary-clicked(); }
+        cancel-clicked => { root.confirm-cancel-clicked(); }
     }
 
     TooltipOverlay {

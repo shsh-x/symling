@@ -1,3 +1,4 @@
+use super::confirm::ConfirmState;
 use super::core::sync_dwm_theme;
 use super::installer::set_installer_watch_paths_model;
 use crate::{AppWindow, InstallDetectedItem, SortRuleItem, SymlinkFolderItem, TxSummaryItem, WatchRootItem};
@@ -6,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 pub(crate) fn setup_demo_mode(ui: &AppWindow) {
+    let confirm = ConfirmState::default();
+    confirm.bind(ui);
+
     ui.set_overview_is_demo(true);
     ui.set_symlinks_selected_preset("roaming".into());
     ui.set_symlinks_root_path("C:\\Users\\Administrator\\AppData\\Roaming".into());
@@ -151,90 +155,112 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_move = confirm.clone();
     ui.on_move_and_link_requested(move |src_path, dst_base| {
         let Some(ui) = ui_weak.upgrade() else { return };
+        let base_trimmed = dst_base.trim().to_string();
+        if base_trimmed.is_empty() {
+            ui.set_symlinks_status_banner("Specify a target store directory first.".into());
+            return;
+        }
         let folder_name = Path::new(src_path.as_str())
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Folder".to_string());
-        let dst = format!("{}\\{}", dst_base.trim_end_matches('\\'), folder_name);
-
-        let model = ui.get_symlinks_folders();
-        let mut updated = Vec::with_capacity(model.row_count());
-        for i in 0..model.row_count() {
-            if let Some(mut item) = model.row_data(i) {
-                if item.path == src_path {
-                    item.is_junction = true;
-                    item.status_kind = "junction".into();
-                    item.status_text = format!("Junction -> {dst}").into();
-                }
-                updated.push(item);
-            }
-        }
-        ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-        ui.set_overview_moved_count(ui.get_overview_moved_count() + 1);
-        ui.set_overview_can_undo(true);
-        ui.set_symlinks_status_banner(
-            format!("Demo mode: simulated Move & Link {src_path} -> {dst}.").into(),
+        let dst = format!("{}\\{}", base_trimmed.trim_end_matches('\\'), folder_name);
+        let detail = format!("{src_path}\n-> {dst}");
+        let src_owned = src_path.to_string();
+        confirm_move.confirm_or_run(
+            &ui,
+            "Move & Link Folder",
+            "Move this folder to the target store and replace it with an NTFS Junction?",
+            &detail,
+            "Move & Link",
+            move |ui| {
+                apply_demo_move_and_link(ui, &src_owned, &dst);
+            },
         );
-
-        let tx_model = ui.get_overview_recent_txs();
-        let next_id = tx_model.row_data(0).map(|t| t.id + 1).unwrap_or(1);
-        let mut txs = Vec::with_capacity(tx_model.row_count() + 1);
-        txs.push(TxSummaryItem {
-            id: next_id,
-            timestamp_text: "2026-12-09 18:55".into(),
-            kind_text: "Move & Link".into(),
-            status_text: "Committed".into(),
-            status_kind: "committed".into(),
-            summary_text: format!("{src_path} -> {dst}").into(),
-        });
-        for i in 0..tx_model.row_count() {
-            if let Some(tx) = tx_model.row_data(i) {
-                txs.push(tx);
-            }
-        }
-        ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(txs))));
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_wl = confirm.clone();
     ui.on_toggle_whitelist_requested(move |folder_path, currently_wl| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let new_wl = !currently_wl;
+        if currently_wl {
+            apply_demo_whitelist(ui_weak.upgrade().as_ref().unwrap(), &folder_path, false, false);
+            return;
+        }
         let model = ui.get_symlinks_folders();
-        let mut updated = Vec::with_capacity(model.row_count());
-        for i in 0..model.row_count() {
-            if let Some(mut item) = model.row_data(i) {
-                if item.path == folder_path {
-                    item.is_whitelisted = new_wl;
-                    if new_wl {
-                        item.status_kind = "whitelisted".into();
-                        item.status_text = "Whitelisted".into();
-                    } else if !item.is_junction && !item.is_locked {
-                        item.status_kind = "normal".into();
-                        item.status_text = "Normal".into();
-                    }
-                }
-                updated.push(item);
-            }
+        let junction_info = (0..model.row_count())
+            .filter_map(|i| model.row_data(i))
+            .find(|item| item.path == folder_path && item.is_junction)
+            .map(|item| item.status_text.to_string());
+
+        if let Some(status_text) = junction_info {
+            let detail = format!("{folder_path}\n{status_text}");
+            let path_restore = folder_path.to_string();
+            let path_only = folder_path.to_string();
+            confirm_wl.ask_choice(
+                &ui,
+                "Folder is Already Linked",
+                "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
+                &detail,
+                "Restore folder & Whitelist",
+                "Whitelist only",
+                move |ui| {
+                    apply_demo_whitelist(ui, &path_restore, true, true);
+                },
+                move |ui| {
+                    apply_demo_whitelist(ui, &path_only, true, false);
+                },
+            );
+            return;
         }
-        ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-        let delta = if new_wl { 1 } else { -1 };
-        ui.set_overview_whitelisted_count((ui.get_overview_whitelisted_count() + delta).max(0));
+        apply_demo_whitelist(&ui, &folder_path, true, false);
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_undo_last = confirm.clone();
     ui.on_undo_last_requested(move || {
-        if let Some(ui) = ui_weak.upgrade() {
-            simulate_demo_undo(&ui, None);
-        }
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let tx_model = ui.get_overview_recent_txs();
+        let detail = (0..tx_model.row_count())
+            .filter_map(|i| tx_model.row_data(i))
+            .find(|tx| tx.status_kind.as_str() == "committed")
+            .map(|tx| format!("#{} · {}", tx.id, tx.summary_text))
+            .unwrap_or_else(|| "Most recent committed transaction".to_string());
+        confirm_undo_last.confirm_or_run(
+            &ui,
+            "Undo Last Transaction",
+            "Restore files back to their original location and remove the junction?",
+            &detail,
+            "Undo Transaction",
+            move |ui| {
+                simulate_demo_undo(ui, None);
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_undo_tx = confirm.clone();
     ui.on_undo_tx(move |tx_id| {
-        if let Some(ui) = ui_weak.upgrade() {
-            simulate_demo_undo(&ui, Some(tx_id));
-        }
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let tx_model = ui.get_overview_recent_txs();
+        let detail = (0..tx_model.row_count())
+            .filter_map(|i| tx_model.row_data(i))
+            .find(|tx| tx.id == tx_id)
+            .map(|tx| tx.summary_text.to_string())
+            .unwrap_or_else(|| format!("Transaction #{tx_id}"));
+        confirm_undo_tx.confirm_or_run(
+            &ui,
+            &format!("Undo Transaction #{tx_id}"),
+            "Restore files back to their original location and remove the junction?",
+            &detail,
+            "Undo Transaction",
+            move |ui| {
+                simulate_demo_undo(ui, Some(tx_id));
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
@@ -289,8 +315,83 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
         }
     });
 
-    setup_demo_watchers(ui);
-    setup_demo_installer(ui);
+    setup_demo_watchers(ui, confirm.clone());
+    setup_demo_installer(ui, confirm);
+}
+
+fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str) {
+    let model = ui.get_symlinks_folders();
+    let mut updated = Vec::with_capacity(model.row_count());
+    for i in 0..model.row_count() {
+        if let Some(mut item) = model.row_data(i) {
+            if item.path.as_str() == src_path {
+                item.is_junction = true;
+                item.status_kind = "junction".into();
+                item.status_text = format!("Junction -> {dst}").into();
+            }
+            updated.push(item);
+        }
+    }
+    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+    ui.set_overview_moved_count(ui.get_overview_moved_count() + 1);
+    ui.set_overview_can_undo(true);
+    ui.set_symlinks_status_banner(
+        format!("Demo mode: simulated Move & Link {src_path} -> {dst}.").into(),
+    );
+
+    let tx_model = ui.get_overview_recent_txs();
+    let next_id = tx_model.row_data(0).map(|t| t.id + 1).unwrap_or(1);
+    let mut txs = Vec::with_capacity(tx_model.row_count() + 1);
+    txs.push(TxSummaryItem {
+        id: next_id,
+        timestamp_text: "2026-12-09 18:55".into(),
+        kind_text: "Move & Link".into(),
+        status_text: "Committed".into(),
+        status_kind: "committed".into(),
+        summary_text: format!("{src_path} -> {dst}").into(),
+    });
+    for i in 0..tx_model.row_count() {
+        if let Some(tx) = tx_model.row_data(i) {
+            txs.push(tx);
+        }
+    }
+    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(txs))));
+}
+
+fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore_junction: bool) {
+    let model = ui.get_symlinks_folders();
+    let mut updated = Vec::with_capacity(model.row_count());
+    for i in 0..model.row_count() {
+        if let Some(mut item) = model.row_data(i) {
+            if item.path.as_str() == folder_path {
+                item.is_whitelisted = new_wl;
+                if restore_junction {
+                    item.is_junction = false;
+                }
+                if new_wl {
+                    item.status_kind = "whitelisted".into();
+                    item.status_text = "Whitelisted".into();
+                } else if !item.is_junction && !item.is_locked {
+                    item.status_kind = "normal".into();
+                    item.status_text = "Normal".into();
+                }
+            }
+            updated.push(item);
+        }
+    }
+    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+    let delta = if new_wl { 1 } else { -1 };
+    ui.set_overview_whitelisted_count((ui.get_overview_whitelisted_count() + delta).max(0));
+    if restore_junction {
+        ui.set_overview_moved_count((ui.get_overview_moved_count() - 1).max(0));
+        ui.set_symlinks_status_banner(
+            format!("Demo mode: simulated restore & whitelist for {folder_path}.").into(),
+        );
+    } else if new_wl {
+        ui.set_symlinks_status_banner(
+            format!("Demo mode: whitelisted {folder_path}.").into(),
+        );
+    }
 }
 
 fn simulate_demo_undo(ui: &AppWindow, target_tx_id: Option<i32>) {
@@ -325,7 +426,7 @@ fn simulate_demo_undo(ui: &AppWindow, target_tx_id: Option<i32>) {
     }
 }
 
-fn setup_demo_watchers(ui: &AppWindow) {
+fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
     ui.set_watchers_new_rule_target_dir("D:\\SymlingStore\\Sorted".into());
     ui.set_watchers_status_message(
         "Demo mode (--demo): showing sample watched folders and auto-sort rules.".into(),
@@ -454,24 +555,40 @@ fn setup_demo_watchers(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_rm_root = confirm.clone();
     ui.on_remove_watch_root_requested(move |id| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let model = ui.get_watchers_roots();
-        let items: Vec<WatchRootItem> = (0..model.row_count())
+        let detail = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
-            .filter(|r| r.id != id)
-            .collect();
-        let labels: Vec<SharedString> = items.iter().map(|r| r.path.clone()).collect();
-        let rules_model = ui.get_watchers_rules();
-        let rules: Vec<SortRuleItem> = (0..rules_model.row_count())
-            .filter_map(|i| rules_model.row_data(i))
-            .filter(|r| r.root_id != id)
-            .collect();
-        ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(items))));
-        ui.set_watchers_root_labels(ModelRc::from(Rc::new(VecModel::from(labels))));
-        ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rules))));
-        ui.set_watchers_new_rule_root_index(0);
-        ui.set_watchers_status_message("Demo mode: removed watched folder.".into());
+            .find(|r| r.id == id)
+            .map(|r| r.path.to_string())
+            .unwrap_or_else(|| format!("Watch root #{id}"));
+        confirm_rm_root.confirm_or_run(
+            &ui,
+            "Remove Watched Folder",
+            "Remove this watched folder and all auto-sort rules attached to it?",
+            &detail,
+            "Remove",
+            move |ui| {
+                let model = ui.get_watchers_roots();
+                let items: Vec<WatchRootItem> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i))
+                    .filter(|r| r.id != id)
+                    .collect();
+                let labels: Vec<SharedString> = items.iter().map(|r| r.path.clone()).collect();
+                let rules_model = ui.get_watchers_rules();
+                let rules: Vec<SortRuleItem> = (0..rules_model.row_count())
+                    .filter_map(|i| rules_model.row_data(i))
+                    .filter(|r| r.root_id != id)
+                    .collect();
+                ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(items))));
+                ui.set_watchers_root_labels(ModelRc::from(Rc::new(VecModel::from(labels))));
+                ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rules))));
+                ui.set_watchers_new_rule_root_index(0);
+                ui.set_watchers_status_message("Demo mode: removed watched folder.".into());
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
@@ -544,15 +661,31 @@ fn setup_demo_watchers(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_rm_rule = confirm;
     ui.on_remove_sort_rule_requested(move |id| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let model = ui.get_watchers_rules();
-        let rules: Vec<SortRuleItem> = (0..model.row_count())
+        let detail = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
-            .filter(|r| r.id != id)
-            .collect();
-        ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rules))));
-        ui.set_watchers_status_message("Demo mode: removed rule.".into());
+            .find(|r| r.id == id)
+            .map(|r| format!("{} ({} -> {})", r.name, r.pattern, r.target_dir))
+            .unwrap_or_else(|| format!("Auto-sort rule #{id}"));
+        confirm_rm_rule.confirm_or_run(
+            &ui,
+            "Remove Auto-Sort Rule",
+            "Remove this auto-sort rule?",
+            &detail,
+            "Remove",
+            move |ui| {
+                let model = ui.get_watchers_rules();
+                let rules: Vec<SortRuleItem> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i))
+                    .filter(|r| r.id != id)
+                    .collect();
+                ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rules))));
+                ui.set_watchers_status_message("Demo mode: removed rule.".into());
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
@@ -565,7 +698,7 @@ fn setup_demo_watchers(ui: &AppWindow) {
     });
 }
 
-fn setup_demo_installer(ui: &AppWindow) {
+fn setup_demo_installer(ui: &AppWindow, confirm: ConfirmState) {
     let demo_roots = vec![
         PathBuf::from("C:\\Users\\Administrator\\AppData\\Roaming"),
         PathBuf::from("C:\\Users\\Administrator\\AppData\\Local"),
@@ -697,6 +830,7 @@ fn setup_demo_installer(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
+    let confirm_move = confirm.clone();
     ui.on_installer_move_and_link_requested(move |src_path, dst_base| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let name = Path::new(src_path.as_str())
@@ -704,36 +838,87 @@ fn setup_demo_installer(ui: &AppWindow) {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let dst = format!("{}\\{name}", dst_base.trim());
-        let model = ui.get_installer_detected_folders();
-        let updated: Vec<InstallDetectedItem> = (0..model.row_count())
-            .filter_map(|i| model.row_data(i))
-            .map(|mut item| {
-                if item.path == src_path {
-                    item.is_reparse_point = true;
-                    item.status_text = format!("Junction -> {dst}").into();
-                }
-                item
-            })
-            .collect();
-        ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-        ui.set_installer_status_message(format!("Demo mode: simulated Move & Link -> {dst}").into());
+        let detail = format!("{src_path}\n-> {dst}");
+        let src_owned = src_path.to_string();
+        confirm_move.confirm_or_run(
+            &ui,
+            "Move & Link Detected Folder",
+            "Move this folder to the target store and replace it with an NTFS Junction?",
+            &detail,
+            "Move & Link",
+            move |ui| {
+                let model = ui.get_installer_detected_folders();
+                let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+                    .filter_map(|i| model.row_data(i))
+                    .map(|mut item| {
+                        if item.path.as_str() == src_owned {
+                            item.is_reparse_point = true;
+                            item.status_text = format!("Junction -> {dst}").into();
+                        }
+                        item
+                    })
+                    .collect();
+                ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+                ui.set_installer_status_message(
+                    format!("Demo mode: simulated Move & Link -> {dst}").into(),
+                );
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
     ui.on_installer_whitelist_requested(move |folder_path| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let model = ui.get_installer_detected_folders();
-        let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+        let linked_status = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
-            .map(|mut item| {
-                if item.path == folder_path {
-                    item.is_whitelisted = true;
-                    item.status_text = "Whitelisted".into();
-                }
-                item
-            })
-            .collect();
-        ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-        ui.set_installer_status_message(format!("Demo mode: whitelisted {folder_path}").into());
+            .find(|item| item.path == folder_path && item.is_reparse_point)
+            .map(|item| item.status_text.to_string());
+
+        if let Some(status_text) = linked_status {
+            let detail = format!("{folder_path}\n{status_text}");
+            let path_restore = folder_path.to_string();
+            let path_only = folder_path.to_string();
+            confirm.ask_choice(
+                &ui,
+                "Folder is Already Linked",
+                "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
+                &detail,
+                "Restore folder & Whitelist",
+                "Whitelist only",
+                move |ui| {
+                    apply_demo_installer_whitelist(ui, &path_restore, true);
+                },
+                move |ui| {
+                    apply_demo_installer_whitelist(ui, &path_only, false);
+                },
+            );
+            return;
+        }
+        apply_demo_installer_whitelist(&ui, &folder_path, false);
     });
+}
+
+fn apply_demo_installer_whitelist(ui: &AppWindow, folder_path: &str, restore_junction: bool) {
+    let model = ui.get_installer_detected_folders();
+    let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+        .filter_map(|i| model.row_data(i))
+        .map(|mut item| {
+            if item.path.as_str() == folder_path {
+                item.is_whitelisted = true;
+                if restore_junction {
+                    item.is_reparse_point = false;
+                }
+                item.status_text = "Whitelisted".into();
+            }
+            item
+        })
+        .collect();
+    ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+    let msg = if restore_junction {
+        format!("Demo mode: simulated restore & whitelist {folder_path}")
+    } else {
+        format!("Demo mode: whitelisted {folder_path}")
+    };
+    ui.set_installer_status_message(msg.into());
 }

@@ -83,7 +83,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Support `undo_tx(tx_id)` for specific committed transactions (with safety checks for path conflicts / subsequent ops), not only `undo_last_tx()`
 - [x] **4.2 Extended Settings, Hints & Hover Tooltips**
   - Expand `Settings` (behavior/safety/UI options), add concise contextual hints, and show full paths/names in tooltips on hover when truncated
-- [ ] **4.3 Confirmation Modals & Smart Whitelist**
+- [x] **4.3 Confirmation Modals & Smart Whitelist**
   - Reusable Fluent `ConfirmDialog` for destructive/move/undo actions
   - Whitelist button on an already-linked folder offers "Restore folder back & add to whitelist"
 - [ ] **4.4 Strict WinUI 3 / Fluent 2 Visual Pass**

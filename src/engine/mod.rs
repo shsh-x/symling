@@ -311,6 +311,91 @@ pub fn undo_tx(db: &Db, tx_id: i64) -> Result<i64> {
     Ok(tx.id)
 }
 
+/// Finds the most recent `Committed` junction transaction whose source path matches `src`.
+pub fn find_committed_tx_for_src(db: &Db, src: &Path) -> Result<Option<i64>> {
+    let target_norm = normalize_path_cmp(src);
+    let txs = db.list_recent_tx(200)?;
+    for tx in txs {
+        if tx.status != tx_status::COMMITTED {
+            continue;
+        }
+        if tx.kind != tx_kind::MOVE_AND_LINK && tx.kind != tx_kind::AUTO_SORT {
+            continue;
+        }
+        let ops = db.get_tx_ops(tx.id)?;
+        if let Ok((tx_src, _, true)) = resolve_undo_paths(db, tx.kind, &ops) {
+            if normalize_path_cmp(&tx_src) == target_norm {
+                return Ok(Some(tx.id));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Restores an already-linked folder back to `src` (via committed transaction undo
+/// or direct junction target restoration) and adds `src` to the whitelist.
+/// Returns `Ok(Some(tx_id))` when a committed transaction was rolled back, or
+/// `Ok(None)` when restored directly from the junction target on disk.
+pub fn restore_and_whitelist(db: &Db, src: &Path, reason: &str) -> Result<Option<i64>> {
+    let tx_id = find_committed_tx_for_src(db, src)?;
+    if let Some(id) = tx_id {
+        undo_tx(db, id)?;
+        db.add_whitelist(&src.to_string_lossy(), true, reason)?;
+        return Ok(Some(id));
+    }
+
+    let target = read_junction_target(src)?.ok_or_else(|| {
+        EngineError::UndoConflict(format!(
+            "no committed transaction or junction target found for {}",
+            src.display()
+        ))
+    })?;
+
+    let target_meta = fs::symlink_metadata(&target).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            EngineError::UndoConflict(format!(
+                "junction target no longer exists: {}",
+                target.display()
+            ))
+        } else {
+            EngineError::Io(err)
+        }
+    })?;
+    if (target_meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(EngineError::UndoConflict(format!(
+            "junction target is itself a reparse point: {}",
+            target.display()
+        )));
+    }
+    if (target_meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY) == 0 {
+        return Err(EngineError::UndoConflict(format!(
+            "junction target is not a directory: {}",
+            target.display()
+        )));
+    }
+
+    let locks = check_locks(&target)?;
+    if !locks.is_empty() {
+        return Err(EngineError::Locked(locks));
+    }
+
+    remove_junction(src)?;
+    if let Err(err) = copy_dir_verified(&target, src) {
+        let _ = fs::remove_dir_all(src);
+        let _ = create_junction(src, &target);
+        return Err(EngineError::Io(err));
+    }
+    fs::remove_dir_all(&target)?;
+    db.add_whitelist(&src.to_string_lossy(), true, reason)?;
+    Ok(None)
+}
+
+fn normalize_path_cmp(path: &Path) -> String {
+    path.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase()
+}
+
 fn resolve_undo_paths(db: &Db, kind: i64, ops: &[OpRecord]) -> Result<(PathBuf, PathBuf, bool)> {
     let (target_op_code, is_junction_tx) = match kind {
         tx_kind::MOVE_AND_LINK => (op_code::CREATE_JUNCTION, true),

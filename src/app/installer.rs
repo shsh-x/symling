@@ -1,6 +1,8 @@
+use super::confirm::ConfirmState;
 use super::core::{format_bytes, refresh_overview};
 use crate::db::Db;
 use crate::engine;
+use crate::fs;
 use crate::installer;
 use crate::{AppWindow, InstallDetectedItem};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -41,7 +43,7 @@ pub(crate) fn detected_to_ui_items(folders: Vec<installer::DetectedFolder>) -> V
         .collect()
 }
 
-pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
+pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf, confirm: ConfirmState) {
     if let Ok(db) = Db::open(&db_path) {
         let roots = installer::load_install_watch_roots(&db);
         set_installer_watch_paths_model(ui, &roots);
@@ -284,6 +286,7 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
     // Move & Link detected folder
     let ui_weak = ui.as_weak();
     let db_p = db_path.clone();
+    let confirm_move = confirm.clone();
     ui.on_installer_move_and_link_requested(move |src_path, target_base| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let src = PathBuf::from(src_path.as_str());
@@ -297,54 +300,18 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
             return;
         };
         let dst = Path::new(&base_str).join(folder_name);
-
-        ui.set_installer_is_busy(true);
-        ui.set_installer_status_message(
-            format!("Moving {} -> {}...", src.display(), dst.display()).into(),
+        let detail = format!("{}\n-> {}", src.display(), dst.display());
+        let db_run = db_p.clone();
+        confirm_move.confirm_or_run(
+            &ui,
+            "Move & Link Detected Folder",
+            "Move this folder to the target store and replace it with an NTFS Junction?",
+            &detail,
+            "Move & Link",
+            move |ui| {
+                spawn_installer_move_and_link(ui, &db_run, src, dst);
+            },
         );
-
-        let ui_done = ui.as_weak();
-        let db_thread = db_p.clone();
-        std::thread::spawn(move || {
-            let outcome = (|| -> Result<i64, String> {
-                let db = Db::open(&db_thread).map_err(|e| e.to_string())?;
-                if let Some(parent) = dst.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                engine::execute_move_and_link(&db, &src, &dst).map_err(|e| e.to_string())
-            })();
-
-            let _ = ui_done.upgrade_in_event_loop(move |ui| {
-                ui.set_installer_is_busy(false);
-                match outcome {
-                    Ok(tx_id) => {
-                        let src_str = src.to_string_lossy().into_owned();
-                        let model = ui.get_installer_detected_folders();
-                        let updated: Vec<InstallDetectedItem> = (0..model.row_count())
-                            .filter_map(|i| model.row_data(i))
-                            .map(|mut item| {
-                                if item.path.as_str() == src_str {
-                                    item.is_reparse_point = true;
-                                    item.status_text = format!("Junction -> {}", dst.display()).into();
-                                }
-                                item
-                            })
-                            .collect();
-                        ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-                        ui.set_installer_status_message(
-                            format!("Moved & linked (tx #{tx_id}): {} -> {}", src.display(), dst.display())
-                                .into(),
-                        );
-                        if let Ok(db) = Db::open(&db_thread) {
-                            refresh_overview(&ui, &db);
-                        }
-                    }
-                    Err(err) => {
-                        ui.set_installer_status_message(format!("Move & Link failed: {err}").into());
-                    }
-                }
-            });
-        });
     });
 
     // Whitelist detected folder
@@ -357,24 +324,181 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
             ui.set_installer_status_message("Failed to open database.".into());
             return;
         };
+
+        let src_path = Path::new(&path_str);
+        let tx_id = engine::find_committed_tx_for_src(&db, src_path)
+            .ok()
+            .flatten();
+        let junction_target = fs::read_junction_target(src_path).ok().flatten();
+
+        if tx_id.is_some() || junction_target.is_some() {
+            let detail = match (junction_target, tx_id) {
+                (Some(t), Some(id)) => {
+                    format!("{path_str}\nTarget: {} (tx #{id})", t.display())
+                }
+                (Some(t), None) => format!("{path_str}\nTarget: {}", t.display()),
+                (None, Some(id)) => format!("{path_str} (tx #{id})"),
+                (None, None) => path_str.clone(),
+            };
+            let db_restore = db_p.clone();
+            let path_restore = path_str.clone();
+            let db_only = db_p.clone();
+            let path_only = path_str.clone();
+            confirm.ask_choice(
+                &ui,
+                "Folder is Already Linked",
+                "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
+                &detail,
+                "Restore folder & Whitelist",
+                "Whitelist only",
+                move |ui| {
+                    spawn_installer_restore_and_whitelist(ui, &db_restore, path_restore);
+                },
+                move |ui| {
+                    if let Ok(db) = Db::open(&db_only) {
+                        if let Err(err) =
+                            db.add_whitelist(&path_only, true, "Whitelisted from Install & Watch")
+                        {
+                            ui.set_installer_status_message(
+                                format!("Whitelist update failed: {err}").into(),
+                            );
+                            return;
+                        }
+                        mark_installer_row_whitelisted(ui, &db, &path_only, false);
+                    }
+                },
+            );
+            return;
+        }
+
         if let Err(err) = db.add_whitelist(&path_str, true, "Whitelisted from Install & Watch") {
             ui.set_installer_status_message(format!("Whitelist update failed: {err}").into());
             return;
         }
-        let model = ui.get_installer_detected_folders();
-        let updated: Vec<InstallDetectedItem> = (0..model.row_count())
-            .filter_map(|i| model.row_data(i))
-            .map(|mut item| {
-                if item.path.as_str() == path_str {
-                    item.is_whitelisted = true;
-                    item.status_text = "Whitelisted".into();
-                }
-                item
-            })
-            .collect();
-        ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-        ui.set_installer_status_message(format!("Whitelisted: {path_str}").into());
-        refresh_overview(&ui, &db);
+        mark_installer_row_whitelisted(&ui, &db, &path_str, false);
     });
+}
+
+fn spawn_installer_move_and_link(ui: &AppWindow, db_path: &Path, src: PathBuf, dst: PathBuf) {
+    ui.set_installer_is_busy(true);
+    ui.set_installer_status_message(
+        format!("Moving {} -> {}...", src.display(), dst.display()).into(),
+    );
+
+    let ui_done = ui.as_weak();
+    let db_thread = db_path.to_path_buf();
+    std::thread::spawn(move || {
+        let outcome = (|| -> Result<i64, String> {
+            let db = Db::open(&db_thread).map_err(|e| e.to_string())?;
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            engine::execute_move_and_link(&db, &src, &dst).map_err(|e| e.to_string())
+        })();
+
+        let _ = ui_done.upgrade_in_event_loop(move |ui| {
+            ui.set_installer_is_busy(false);
+            match outcome {
+                Ok(tx_id) => {
+                    let src_str = src.to_string_lossy().into_owned();
+                    let model = ui.get_installer_detected_folders();
+                    let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+                        .filter_map(|i| model.row_data(i))
+                        .map(|mut item| {
+                            if item.path.as_str() == src_str {
+                                item.is_reparse_point = true;
+                                item.status_text = format!("Junction -> {}", dst.display()).into();
+                            }
+                            item
+                        })
+                        .collect();
+                    ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+                    ui.set_installer_status_message(
+                        format!("Moved & linked (tx #{tx_id}): {} -> {}", src.display(), dst.display())
+                            .into(),
+                    );
+                    if let Ok(db) = Db::open(&db_thread) {
+                        refresh_overview(&ui, &db);
+                    }
+                }
+                Err(err) => {
+                    ui.set_installer_status_message(format!("Move & Link failed: {err}").into());
+                }
+            }
+        });
+    });
+}
+
+fn spawn_installer_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String) {
+    ui.set_installer_is_busy(true);
+    ui.set_installer_status_message(
+        format!("Restoring {path_str} and adding to whitelist...").into(),
+    );
+
+    let ui_done = ui.as_weak();
+    let db_thread = db_path.to_path_buf();
+    std::thread::spawn(move || {
+        let outcome = (|| -> Result<Option<i64>, String> {
+            let db = Db::open(&db_thread).map_err(|e| e.to_string())?;
+            engine::restore_and_whitelist(
+                &db,
+                Path::new(&path_str),
+                "Restored & whitelisted from Install & Watch",
+            )
+            .map_err(|e| e.to_string())
+        })();
+
+        let _ = ui_done.upgrade_in_event_loop(move |ui| {
+            ui.set_installer_is_busy(false);
+            match outcome {
+                Ok(Some(tx_id)) => {
+                    if let Ok(db) = Db::open(&db_thread) {
+                        mark_installer_row_whitelisted(&ui, &db, &path_str, true);
+                    }
+                    ui.set_installer_status_message(
+                        format!("Restored folder (tx #{tx_id}) and whitelisted: {path_str}").into(),
+                    );
+                }
+                Ok(None) => {
+                    if let Ok(db) = Db::open(&db_thread) {
+                        mark_installer_row_whitelisted(&ui, &db, &path_str, true);
+                    }
+                    ui.set_installer_status_message(
+                        format!("Restored junction target and whitelisted: {path_str}").into(),
+                    );
+                }
+                Err(err) => {
+                    ui.set_installer_status_message(
+                        format!("Restore & Whitelist failed: {err}").into(),
+                    );
+                }
+            }
+        });
+    });
+}
+
+fn mark_installer_row_whitelisted(
+    ui: &AppWindow,
+    db: &Db,
+    path_str: &str,
+    clear_reparse: bool,
+) {
+    let model = ui.get_installer_detected_folders();
+    let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+        .filter_map(|i| model.row_data(i))
+        .map(|mut item| {
+            if item.path.as_str() == path_str {
+                item.is_whitelisted = true;
+                if clear_reparse {
+                    item.is_reparse_point = false;
+                }
+                item.status_text = "Whitelisted".into();
+            }
+            item
+        })
+        .collect();
+    ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
+    ui.set_installer_status_message(format!("Whitelisted: {path_str}").into());
+    refresh_overview(ui, db);
 }
 

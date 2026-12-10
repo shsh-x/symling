@@ -1,0 +1,112 @@
+import { Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export component ConfirmDialog inherits Rectangle {
+    in property <bool> is-open: false;
+    in property <string> title: "";
+    in property <string> message: "";
+    in property <string> detail: "";
+    in property <string> primary-text: "Confirm";
+    in property <string> secondary-text: "";
+    in property <string> cancel-text: "Cancel";
+
+    callback primary-clicked();
+    callback secondary-clicked();
+    callback cancel-clicked();
+
+    visible: root.is-open;
+    width: 100%;
+    height: 100%;
+    background: Theme.is-dark ? #00000080 : #0000004d;
+
+    // Swallow all pointer events behind the modal and cancel on backdrop click
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.cancel-clicked(); }
+    }
+
+    // Centered Fluent 2 dialog surface
+    Rectangle {
+        width: min(480px, max(300px, root.width - 48px));
+        height: dialog-layout.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.content-bg;
+        border-color: Theme.window-border;
+        border-width: 1px;
+        border-radius: 8px;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
+
+        // Prevent clicks inside the dialog from hitting the backdrop TouchArea
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        dialog-layout := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+
+            Text {
+                text: root.title;
+                font-family: Theme.font-display;
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                wrap: word-wrap;
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            if root.detail != "": Rectangle {
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: 4px;
+
+                VerticalLayout {
+                    padding: 10px;
+
+                    Text {
+                        text: root.detail;
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-primary;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                alignment: end;
+
+                Button {
+                    text: root.primary-text;
+                    primary: true;
+                    clicked => { root.primary-clicked(); }
+                }
+
+                if root.secondary-text != "": Button {
+                    text: root.secondary-text;
+                    clicked => { root.secondary-clicked(); }
+                }
+
+                Button {
+                    text: root.cancel-text;
+                    clicked => { root.cancel-clicked(); }
+                }
+            }
+        }
+    }
+}

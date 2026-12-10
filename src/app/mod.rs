@@ -1,3 +1,4 @@
+mod confirm;
 mod core;
 mod demo;
 mod installer;

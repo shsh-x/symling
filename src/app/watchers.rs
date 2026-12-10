@@ -1,3 +1,4 @@
+use super::confirm::ConfirmState;
 use super::core::refresh_overview;
 use crate::db::{action_kind, match_kind, watch_mode, Db};
 use crate::engine;
@@ -14,6 +15,7 @@ pub(crate) fn bind_watcher_callbacks(
     db_path: PathBuf,
     active_watcher: Arc<Mutex<Option<DebouncedWatcher>>>,
     suppression: SuppressionSet,
+    confirm: ConfirmState,
 ) {
     let ui_weak = ui.as_weak();
     let db_p = db_path.clone();
@@ -102,22 +104,50 @@ pub(crate) fn bind_watcher_callbacks(
     let db_p = db_path.clone();
     let watcher_ref = Arc::clone(&active_watcher);
     let sup_ref = suppression.clone();
+    let confirm_rm_root = confirm.clone();
     ui.on_remove_watch_root_requested(move |id| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let Ok(db) = Db::open(&db_p) else {
-            ui.set_watchers_status_message("Failed to open database.".into());
-            return;
-        };
-        if let Err(err) = db.remove_watch_root(id as i64) {
-            ui.set_watchers_status_message(format!("Failed to remove watched folder: {err}").into());
-            return;
-        }
-        refresh_watchers(&ui, &db);
-        if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
-            ui.set_watchers_status_message(format!("Removed folder, watcher warning: {err}").into());
-        } else {
-            ui.set_watchers_status_message("Removed watched folder and its associated rules.".into());
-        }
+        let detail = Db::open(&db_p)
+            .ok()
+            .and_then(|db| {
+                db.list_watch_roots()
+                    .ok()
+                    .and_then(|roots| roots.into_iter().find(|r| r.id == id as i64))
+                    .map(|r| r.path)
+            })
+            .unwrap_or_else(|| format!("Watch root #{id}"));
+        let db_run = db_p.clone();
+        let watcher_run = Arc::clone(&watcher_ref);
+        let sup_run = sup_ref.clone();
+        confirm_rm_root.confirm_or_run(
+            &ui,
+            "Remove Watched Folder",
+            "Remove this watched folder and all auto-sort rules attached to it?",
+            &detail,
+            "Remove",
+            move |ui| {
+                let Ok(db) = Db::open(&db_run) else {
+                    ui.set_watchers_status_message("Failed to open database.".into());
+                    return;
+                };
+                if let Err(err) = db.remove_watch_root(id as i64) {
+                    ui.set_watchers_status_message(
+                        format!("Failed to remove watched folder: {err}").into(),
+                    );
+                    return;
+                }
+                refresh_watchers(ui, &db);
+                if let Err(err) = sync_watcher(&db_run, &watcher_run, &sup_run, ui.as_weak()) {
+                    ui.set_watchers_status_message(
+                        format!("Removed folder, watcher warning: {err}").into(),
+                    );
+                } else {
+                    ui.set_watchers_status_message(
+                        "Removed watched folder and its associated rules.".into(),
+                    );
+                }
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
@@ -191,18 +221,38 @@ pub(crate) fn bind_watcher_callbacks(
 
     let ui_weak = ui.as_weak();
     let db_p = db_path.clone();
+    let confirm_rm_rule = confirm;
     ui.on_remove_sort_rule_requested(move |id| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let Ok(db) = Db::open(&db_p) else {
-            ui.set_watchers_status_message("Failed to open database.".into());
-            return;
-        };
-        if let Err(err) = db.remove_sort_rule(id as i64) {
-            ui.set_watchers_status_message(format!("Failed to remove rule: {err}").into());
-            return;
-        }
-        refresh_watchers(&ui, &db);
-        ui.set_watchers_status_message("Removed auto-sort rule.".into());
+        let detail = Db::open(&db_p)
+            .ok()
+            .and_then(|db| {
+                db.list_all_sort_rules()
+                    .ok()
+                    .and_then(|rules| rules.into_iter().find(|r| r.id == id as i64))
+                    .map(|r| format!("{} ({} -> {})", r.name, r.pattern, r.target_dir))
+            })
+            .unwrap_or_else(|| format!("Auto-sort rule #{id}"));
+        let db_run = db_p.clone();
+        confirm_rm_rule.confirm_or_run(
+            &ui,
+            "Remove Auto-Sort Rule",
+            "Remove this auto-sort rule?",
+            &detail,
+            "Remove",
+            move |ui| {
+                let Ok(db) = Db::open(&db_run) else {
+                    ui.set_watchers_status_message("Failed to open database.".into());
+                    return;
+                };
+                if let Err(err) = db.remove_sort_rule(id as i64) {
+                    ui.set_watchers_status_message(format!("Failed to remove rule: {err}").into());
+                    return;
+                }
+                refresh_watchers(ui, &db);
+                ui.set_watchers_status_message("Removed auto-sort rule.".into());
+            },
+        );
     });
 
     let ui_weak = ui.as_weak();
