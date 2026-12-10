@@ -1,10 +1,11 @@
 use super::confirm::ConfirmState;
 use super::core::refresh_symlinks_roots;
+use super::picker::pick_folder_native;
 use crate::db::{action_kind, match_kind, watch_mode, Db};
 use crate::engine;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
 use crate::{AppWindow, SortRuleItem, WatchRootItem};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,14 +22,12 @@ pub(crate) fn bind_watcher_callbacks(
     let db_p = db_path.clone();
     let watcher_ref = Arc::clone(&active_watcher);
     let sup_ref = suppression.clone();
-    ui.on_add_watch_root_requested(move |path, is_active| {
+    ui.on_add_watch_root_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let trimmed = path.trim().to_string();
-        if trimmed.is_empty() {
-            ui.set_watchers_status_message("Enter a folder path to watch.".into());
+        let Some(picked) = pick_folder_native("Select a folder to watch") else {
             return;
-        }
-        let mode = if is_active {
+        };
+        let mode = if ui.get_settings_advanced_mode() {
             watch_mode::ACTIVE_WATCHER
         } else {
             watch_mode::MANUAL
@@ -37,16 +36,15 @@ pub(crate) fn bind_watcher_callbacks(
             ui.set_watchers_status_message("Failed to open database.".into());
             return;
         };
-        if let Err(err) = db.add_watch_root(&trimmed, mode) {
+        if let Err(err) = db.add_watch_root(&picked, mode) {
             ui.set_watchers_status_message(format!("Failed to add watched folder: {err}").into());
             return;
         }
-        ui.set_watchers_new_root_path("".into());
         refresh_watchers(&ui, &db);
         if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
             ui.set_watchers_status_message(format!("Folder added, watcher warning: {err}").into());
         } else {
-            ui.set_watchers_status_message(format!("Added watched folder: {trimmed}").into());
+            ui.set_watchers_status_message(format!("Added watched folder: {picked}").into());
         }
     });
 
@@ -136,6 +134,9 @@ pub(crate) fn bind_watcher_callbacks(
                     );
                     return;
                 }
+                if ui.get_sort_rules_dialog_open() && ui.get_sort_rules_dialog_root_id() == id {
+                    ui.set_sort_rules_dialog_open(false);
+                }
                 refresh_watchers(ui, &db);
                 if let Err(err) = sync_watcher(&db_run, &watcher_run, &sup_run, ui.as_weak()) {
                     ui.set_watchers_status_message(
@@ -152,19 +153,31 @@ pub(crate) fn bind_watcher_callbacks(
 
     let ui_weak = ui.as_weak();
     let db_p = db_path.clone();
+    ui.on_open_sort_rules_requested(move |root_id, root_path| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_sort_rules_dialog_root_id(root_id);
+        ui.set_sort_rules_dialog_root_path(root_path);
+        ui.set_sort_rules_dialog_error("".into());
+        if let Ok(db) = Db::open(&db_p) {
+            refresh_sort_rules_dialog(&ui, &db);
+        }
+        ui.set_sort_rules_dialog_open(true);
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
     ui.on_add_sort_rule_requested(
-        move |name, root_idx, match_idx, pattern, target_dir, action_idx, prio_text| {
+        move |root_id, name, match_idx, pattern, target_dir, action_idx| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let name_str = name.trim().to_string();
             let pattern_str = pattern.trim().to_string();
             let target_str = target_dir.trim().to_string();
             if name_str.is_empty() || pattern_str.is_empty() || target_str.is_empty() {
-                ui.set_watchers_status_message(
+                ui.set_sort_rules_dialog_error(
                     "Enter rule name, pattern, and target directory.".into(),
                 );
                 return;
             }
-            let priority = prio_text.trim().parse::<i64>().unwrap_or(100);
             let match_k = match match_idx {
                 1 => match_kind::FILE_EXT,
                 2 => match_kind::SIZE_GT_MB,
@@ -176,29 +189,25 @@ pub(crate) fn bind_watcher_callbacks(
             };
 
             let Ok(db) = Db::open(&db_p) else {
-                ui.set_watchers_status_message("Failed to open database.".into());
+                ui.set_sort_rules_dialog_error("Failed to open database.".into());
                 return;
             };
-            let roots = db.list_watch_roots().unwrap_or_default();
-            let Some(root) = roots.get(root_idx.max(0) as usize) else {
-                ui.set_watchers_status_message("Select a valid watched folder first.".into());
-                return;
-            };
-
+            let priority = db.next_sort_rule_priority(root_id as i64).unwrap_or(10);
             if let Err(err) = db.add_sort_rule(
                 &name_str,
-                root.id,
+                root_id as i64,
                 priority,
                 match_k,
                 &pattern_str,
                 &target_str,
                 action_k,
             ) {
-                ui.set_watchers_status_message(format!("Failed to add rule: {err}").into());
+                ui.set_sort_rules_dialog_error(format!("Failed to add rule: {err}").into());
                 return;
             }
-            ui.set_watchers_new_rule_name("".into());
-            ui.set_watchers_new_rule_pattern("".into());
+            ui.set_sort_rules_dialog_new_name("".into());
+            ui.set_sort_rules_dialog_new_pattern("".into());
+            ui.set_sort_rules_dialog_error("".into());
             refresh_watchers(&ui, &db);
             ui.set_watchers_status_message(format!("Added auto-sort rule: {name_str}").into());
         },
@@ -206,17 +215,47 @@ pub(crate) fn bind_watcher_callbacks(
 
     let ui_weak = ui.as_weak();
     let db_p = db_path.clone();
+    ui.on_move_sort_rule_up_requested(move |id| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_sort_rules_dialog_error("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.reorder_sort_rule(id as i64, true) {
+            ui.set_sort_rules_dialog_error(format!("Failed to reorder rule: {err}").into());
+            return;
+        }
+        refresh_sort_rules_dialog(&ui, &db);
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
+    ui.on_move_sort_rule_down_requested(move |id| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_sort_rules_dialog_error("Failed to open database.".into());
+            return;
+        };
+        if let Err(err) = db.reorder_sort_rule(id as i64, false) {
+            ui.set_sort_rules_dialog_error(format!("Failed to reorder rule: {err}").into());
+            return;
+        }
+        refresh_sort_rules_dialog(&ui, &db);
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.clone();
     ui.on_toggle_sort_rule_enabled_requested(move |id, enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let Ok(db) = Db::open(&db_p) else {
-            ui.set_watchers_status_message("Failed to open database.".into());
+            ui.set_sort_rules_dialog_error("Failed to open database.".into());
             return;
         };
         if let Err(err) = db.set_sort_rule_enabled(id as i64, enabled) {
-            ui.set_watchers_status_message(format!("Failed to update rule: {err}").into());
+            ui.set_sort_rules_dialog_error(format!("Failed to update rule: {err}").into());
             return;
         }
-        refresh_watchers(&ui, &db);
+        refresh_sort_rules_dialog(&ui, &db);
     });
 
     let ui_weak = ui.as_weak();
@@ -242,11 +281,11 @@ pub(crate) fn bind_watcher_callbacks(
             "Remove",
             move |ui| {
                 let Ok(db) = Db::open(&db_run) else {
-                    ui.set_watchers_status_message("Failed to open database.".into());
+                    ui.set_sort_rules_dialog_error("Failed to open database.".into());
                     return;
                 };
                 if let Err(err) = db.remove_sort_rule(id as i64) {
-                    ui.set_watchers_status_message(format!("Failed to remove rule: {err}").into());
+                    ui.set_sort_rules_dialog_error(format!("Failed to remove rule: {err}").into());
                     return;
                 }
                 refresh_watchers(ui, &db);
@@ -256,12 +295,20 @@ pub(crate) fn bind_watcher_callbacks(
     });
 
     let ui_weak = ui.as_weak();
+    ui.on_sort_rules_browse_target_dir_requested(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        if let Some(picked) = pick_folder_native("Select target directory for rule") {
+            ui.set_sort_rules_dialog_new_target_dir(picked.into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
     let db_p = db_path;
     let sup_ref = suppression;
     ui.on_run_rules_now_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
         ui.set_watchers_is_busy(true);
-        ui.set_watchers_status_message("Running auto-sort rules across watched folders...".into());
+        ui.set_watchers_status_message("Scanning watched folders and applying rules...".into());
 
         let ui_done = ui.as_weak();
         let db_thread = db_p.clone();
@@ -274,21 +321,16 @@ pub(crate) fn bind_watcher_callbacks(
                     Ok((applied, errors)) => {
                         if errors == 0 {
                             ui.set_watchers_status_message(
-                                format!("Run Rules Now finished: {applied} item(s) sorted.").into(),
+                                format!("Scan finished: {applied} item(s) sorted.").into(),
                             );
                         } else {
                             ui.set_watchers_status_message(
-                                format!(
-                                    "Run Rules Now finished: {applied} sorted, {errors} failed."
-                                )
-                                .into(),
+                                format!("Scan finished: {applied} sorted, {errors} failed.").into(),
                             );
                         }
                     }
                     Err(err) => {
-                        ui.set_watchers_status_message(
-                            format!("Run Rules Now failed: {err}").into(),
-                        );
+                        ui.set_watchers_status_message(format!("Scan failed: {err}").into());
                     }
                 }
                 if let Ok(db) = Db::open(&db_thread) {
@@ -302,50 +344,54 @@ pub(crate) fn bind_watcher_callbacks(
 pub(crate) fn refresh_watchers(ui: &AppWindow, db: &Db) {
     refresh_symlinks_roots(ui, db);
     let roots = db.list_watch_roots().unwrap_or_default();
-    let mut root_path_by_id = HashMap::with_capacity(roots.len());
-    let mut root_labels = Vec::with_capacity(roots.len());
+    let rules = db.list_all_sort_rules().unwrap_or_default();
+
+    let mut rule_counts: HashMap<i64, i32> = HashMap::new();
+    for r in &rules {
+        *rule_counts.entry(r.root_id).or_insert(0) += 1;
+    }
+
     let root_items: Vec<WatchRootItem> = roots
         .into_iter()
         .map(|wr| {
-            root_path_by_id.insert(wr.id, wr.path.clone());
-            root_labels.push(SharedString::from(wr.path.as_str()));
             let is_active = wr.mode == watch_mode::ACTIVE_WATCHER;
             WatchRootItem {
                 id: wr.id as i32,
                 path: wr.path.into(),
                 enabled: wr.enabled,
                 is_active,
-                mode_text: if is_active {
-                    "Active Watcher".into()
-                } else {
-                    "Manual".into()
-                },
+                rule_count: *rule_counts.get(&wr.id).unwrap_or(&0),
             }
         })
         .collect();
 
-    let rules = db.list_all_sort_rules().unwrap_or_default();
-    let rule_items: Vec<SortRuleItem> = rules
+    ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(root_items))));
+    if ui.get_sort_rules_dialog_open() {
+        refresh_sort_rules_dialog(ui, db);
+    }
+}
+
+pub(crate) fn refresh_sort_rules_dialog(ui: &AppWindow, db: &Db) {
+    let root_id = ui.get_sort_rules_dialog_root_id() as i64;
+    let root_path = ui.get_sort_rules_dialog_root_path();
+    let rules = db.list_sort_rules_for_root(root_id).unwrap_or_default();
+    let items: Vec<SortRuleItem> = rules
         .into_iter()
         .map(|r| {
-            let root_path = root_path_by_id
-                .get(&r.root_id)
-                .cloned()
-                .unwrap_or_else(|| format!("Root #{}", r.root_id));
             let match_kind_text = match r.match_kind {
                 match_kind::FILE_EXT => "File Extension",
                 match_kind::SIZE_GT_MB => "Size > MB",
                 _ => "Folder Glob",
             };
             let action_kind_text = match r.action_kind {
-                action_kind::MOVE_ONLY => "Move Only",
+                action_kind::MOVE_ONLY => "Move only",
                 _ => "Move & Link",
             };
             SortRuleItem {
                 id: r.id as i32,
                 name: r.name.into(),
                 root_id: r.root_id as i32,
-                root_path: root_path.into(),
+                root_path: root_path.clone(),
                 priority: r.priority as i32,
                 match_kind_text: match_kind_text.into(),
                 pattern: r.pattern.into(),
@@ -355,17 +401,7 @@ pub(crate) fn refresh_watchers(ui: &AppWindow, db: &Db) {
             }
         })
         .collect();
-
-    let label_count = root_labels.len() as i32;
-    if label_count == 0 {
-        ui.set_watchers_new_rule_root_index(0);
-    } else if ui.get_watchers_new_rule_root_index() >= label_count {
-        ui.set_watchers_new_rule_root_index(label_count - 1);
-    }
-
-    ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(root_items))));
-    ui.set_watchers_root_labels(ModelRc::from(Rc::new(VecModel::from(root_labels))));
-    ui.set_watchers_rules(ModelRc::from(Rc::new(VecModel::from(rule_items))));
+    ui.set_sort_rules_dialog_rules(ModelRc::from(Rc::new(VecModel::from(items))));
 }
 
 pub(crate) fn sync_watcher(
@@ -457,7 +493,10 @@ pub(crate) fn process_watched_entry(
     }
 }
 
-pub(crate) fn run_all_rules_now(db_path: &Path, suppression: &SuppressionSet) -> Result<(usize, usize), String> {
+pub(crate) fn run_all_rules_now(
+    db_path: &Path,
+    suppression: &SuppressionSet,
+) -> Result<(usize, usize), String> {
     let db = Db::open(db_path).map_err(|e| e.to_string())?;
     let roots = db.list_watch_roots().map_err(|e| e.to_string())?;
     let mut applied = 0usize;
@@ -544,4 +583,3 @@ pub(crate) fn entry_size_bytes(path: &Path) -> u64 {
     }
     total
 }
-

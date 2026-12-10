@@ -10,12 +10,9 @@ use raw_window_handle::HasWindowHandle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let db_path = resolve_db_path();
@@ -30,6 +27,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let mut effective_target_base = default_target_base;
     let mut auto_start_watchers = true;
     let mut confirm_destructive = true;
+    let mut advanced_mode = false;
     let mut theme_index = 0i32;
 
     if let Ok(db) = Db::open(&db_path) {
@@ -50,6 +48,10 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             confirm_destructive =
                 !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
         }
+        if let Ok(Some(val)) = db.get_setting("advanced_mode") {
+            advanced_mode =
+                matches!(val.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+        }
         if let Ok(Some(val)) = db.get_setting("app_theme") {
             theme_index = match val.trim().to_ascii_lowercase().as_str() {
                 "light" => 1,
@@ -61,11 +63,11 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_default_target_dir(effective_target_base.clone().into());
     ui.set_settings_auto_start_watchers(auto_start_watchers);
     ui.set_settings_confirm_destructive_actions(confirm_destructive);
+    ui.set_settings_advanced_mode(advanced_mode);
     ui.set_settings_theme_index(theme_index);
     sync_system_accent(ui);
     ui.invoke_apply_theme(theme_index);
-    ui.set_installer_target_base_dir(effective_target_base.clone().into());
-    ui.set_watchers_new_rule_target_dir(format!("{effective_target_base}\\Sorted").into());
+    ui.set_sort_rules_dialog_new_target_dir(format!("{effective_target_base}\\Sorted").into());
 
     let confirm = ConfirmState::default();
     confirm.bind(ui);
@@ -80,8 +82,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
 
     bind_settings_callbacks(ui, &db_path, Arc::clone(&active_watcher), suppression.clone());
     bind_symlinks_callbacks(ui, &db_path, confirm.clone());
-    bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm.clone());
-    bind_installer_callbacks(ui, db_path, confirm);
+    bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm);
+    bind_installer_callbacks(ui, db_path);
 }
 
 fn bind_settings_callbacks(
@@ -103,7 +105,6 @@ fn bind_settings_callbacks(
         {
             Ok(()) => {
                 ui.set_settings_default_target_dir(trimmed.clone().into());
-                ui.set_installer_target_base_dir(trimmed.clone().into());
                 ui.set_settings_status_message(
                     format!("Saved default target directory: {trimmed}").into(),
                 );
@@ -111,6 +112,27 @@ fn bind_settings_callbacks(
             Err(err) => {
                 ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
             }
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_adv = db_path.to_path_buf();
+    ui.on_toggle_advanced_mode(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) =
+            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
+        {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+        } else {
+            ui.set_settings_status_message(
+                if enabled {
+                    "Advanced mode enabled."
+                } else {
+                    "Advanced mode disabled."
+                }
+                .into(),
+            );
         }
     });
 
@@ -144,6 +166,27 @@ fn bind_settings_callbacks(
     });
 
     let ui_weak = ui.as_weak();
+    let db_path_adv = db_path.to_path_buf();
+    ui.on_toggle_advanced_mode(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) =
+            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
+        {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+        } else {
+            ui.set_settings_status_message(
+                if enabled {
+                    "Advanced mode enabled."
+                } else {
+                    "Advanced mode disabled."
+                }
+                .into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
     let db_path_confirm = db_path.to_path_buf();
     ui.on_toggle_confirm_destructive_actions(move |enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
@@ -158,6 +201,27 @@ fn bind_settings_callbacks(
                     "Confirmation prompts enabled for destructive actions."
                 } else {
                     "Confirmation prompts disabled."
+                }
+                .into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_adv = db_path.to_path_buf();
+    ui.on_toggle_advanced_mode(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) =
+            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
+        {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+        } else {
+            ui.set_settings_status_message(
+                if enabled {
+                    "Advanced mode enabled."
+                } else {
+                    "Advanced mode disabled."
                 }
                 .into(),
             );
@@ -205,6 +269,27 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
         ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
         if let Some(path) = scan_path {
             spawn_scan_root(&ui, &db_p, path);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_adv = db_path.to_path_buf();
+    ui.on_toggle_advanced_mode(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) =
+            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
+        {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+        } else {
+            ui.set_settings_status_message(
+                if enabled {
+                    "Advanced mode enabled."
+                } else {
+                    "Advanced mode disabled."
+                }
+                .into(),
+            );
         }
     });
 
@@ -292,6 +377,7 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
                 return;
             }
             update_symlink_whitelist_row(&ui, &path_str, false);
+            super::installer::sync_installer_detected_item(&ui, &db, &path_str);
             return;
         }
 
@@ -333,6 +419,7 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
                             return;
                         }
                         update_symlink_whitelist_row(ui, &path_only, true);
+                        super::installer::sync_installer_detected_item(ui, &db, &path_only);
                     }
                 },
             );
@@ -344,6 +431,7 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
             return;
         }
         update_symlink_whitelist_row(&ui, &path_str, true);
+        super::installer::sync_installer_detected_item(&ui, &db, &path_str);
     });
 
     let ui_weak = ui.as_weak();
@@ -434,26 +522,7 @@ fn list_store_subfolders(store_root: &Path) -> Vec<SharedString> {
 }
 
 fn pick_folder_native() -> Option<String> {
-    let script = concat!(
-        "Add-Type -AssemblyName System.Windows.Forms; ",
-        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; ",
-        "$d.Description = 'Select a folder to link or track'; ",
-        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
-    );
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-STA", "-Command", script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        None
-    } else {
-        Some(path)
-    }
+    super::picker::pick_folder_native("Select a folder to link or track")
 }
 
 fn has_folders_for_root(ui: &AppWindow, root_path: &str) -> bool {
@@ -593,6 +662,7 @@ fn spawn_move_and_link(
             }
             if let Ok(db) = Db::open(&db_path_thread) {
                 refresh_custom_links(&ui, &db);
+                super::installer::sync_installer_detected_item(&ui, &db, &src.to_string_lossy());
             }
         });
     });
@@ -646,6 +716,7 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
             }
             if let Ok(db) = Db::open(&db_path_thread) {
                 refresh_custom_links(&ui, &db);
+                super::installer::sync_installer_detected_item(&ui, &db, &path_str);
             }
         });
     });

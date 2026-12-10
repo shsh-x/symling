@@ -1,104 +1,164 @@
-import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
+
+export struct InstallerRootItem {
+    path: string,
+    expanded: bool,
+    detected-count: int,
+}
 
 export struct InstallDetectedItem {
     name: string,
     path: string,
     root: string,
+    target-path: string,
     size-text: string,
     file-count-text: string,
-    status-text: string,
+    status-kind: string,   // "normal" | "linked" | "whitelisted"
+    status-text: string,   // "Normal" | "Linked" | "Whitelisted"
     is-reparse-point: bool,
     is-whitelisted: bool,
+}
+
+component InstallerStatusBadge inherits Rectangle {
+    in property <string> kind: "normal";
+    in property <string> text;
+
+    height: 22px;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: kind == "linked" ? (Theme.is-dark ? #60cdff44 : #005fb844)
+        : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
+        : Theme.content-border;
+    background: kind == "linked" ? (Theme.is-dark ? #60cdff1f : #005fb814)
+        : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
+        : (Theme.is-dark ? #ffffff0d : #00000008);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            text: root.text;
+            font-family: Theme.font-text;
+            font-size: 11px;
+            font-weight: 600;
+            color: kind == "linked" ? Theme.accent
+                : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
+                : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 }
 
 component DetectedFolderRow inherits Rectangle {
     in property <InstallDetectedItem> item;
     in property <bool> busy: false;
+    callback open-context-menu(length, length);
 
-    callback move-and-link();
-    callback whitelist();
-
-    background: Palette.alternate-background;
+    height: 54px;
+    background: row-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
     border-color: Theme.content-border;
     border-width: 1px;
     border-radius: 6px;
 
+    animate background { duration: 100ms; }
+
+    row-touch := TooltipArea {
+        width: 100%;
+        height: 100%;
+        tooltip-text: root.item.is-reparse-point && root.item.target-path != ""
+            ? ("↳ " + root.item.target-path)
+            : "";
+        right-clicked(ax, ay) => {
+            root.open-context-menu(ax, ay);
+        }
+    }
+
     HorizontalLayout {
-        padding: 14px;
+        padding-left: 12px;
+        padding-right: 10px;
         spacing: 12px;
         alignment: space-between;
 
-        VerticalLayout {
+        // Left: Folder-state icon + name + badge + path
+        HorizontalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
-            alignment: center;
-            spacing: 3px;
+            spacing: 10px;
 
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                background: Theme.is-dark ? #ffffff0d : #00000008;
 
-                Text {
-                    text: root.item.name;
-                    font-family: Theme.font-text;
-                    font-size: 13.5px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    horizontal-stretch: 0;
-
-                    TooltipArea {
-                        tooltip-text: root.item.name;
-                    }
-                }
-
-                Text {
-                    text: root.item.status-text;
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: (root.item.is-reparse-point || root.item.is-whitelisted)
-                        ? Theme.accent
-                        : Theme.text-secondary;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-
-                    TooltipArea {
-                        tooltip-text: root.item.status-text;
-                    }
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: root.item.is-reparse-point ? @image-url("assets/icons/folder_linked.svg")
+                        : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted.svg")
+                        : @image-url("assets/icons/folder.svg");
                 }
             }
 
-            Text {
-                text: root.item.path;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
-                overflow: elide;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
 
-                TooltipArea {
-                    tooltip-text: root.item.path;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Text {
+                        text: root.item.name;
+                        font-family: Theme.font-text;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.item.is-whitelisted ? Theme.text-secondary : Palette.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    InstallerStatusBadge {
+                        kind: root.item.status-kind;
+                        text: root.item.status-text;
+                        max-width: 180px;
+                    }
+                }
+
+                Text {
+                    text: root.item.path;
+                    font-family: Theme.font-text;
+                    font-size: 11.5px;
+                    color: Theme.text-tertiary;
+                    overflow: elide;
                 }
             }
         }
 
+        // Right: Size stats + More (...) button
         HorizontalLayout {
             horizontal-stretch: 0;
-            spacing: 8px;
+            spacing: 10px;
             alignment: end;
 
             VerticalLayout {
+                min-width: 72px;
                 alignment: center;
-                min-width: 84px;
-                spacing: 2px;
+                spacing: 1px;
 
                 Text {
                     text: root.item.size-text;
                     font-family: Theme.font-text;
-                    font-size: 13px;
+                    font-size: 12.5px;
                     font-weight: 600;
                     color: Palette.foreground;
                     horizontal-alignment: right;
@@ -113,74 +173,162 @@ component DetectedFolderRow inherits Rectangle {
                 }
             }
 
-            Button {
-                text: root.item.is-reparse-point ? "Linked" : "Move & Link";
-                primary: true;
-                enabled: !root.busy && !root.item.is-reparse-point && !root.item.is-whitelisted;
-                clicked => {
-                    root.move-and-link();
-                }
-            }
+            more-btn := Rectangle {
+                width: 30px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-control;
+                background: more-touch.pressed ? Theme.subtle-pressed
+                    : more-touch.has-hover ? Theme.subtle-hover
+                    : transparent;
 
-            Button {
-                text: root.item.is-whitelisted ? "Whitelisted" : "Whitelist";
-                enabled: !root.busy && !root.item.is-whitelisted;
-                clicked => {
-                    root.whitelist();
+                more-touch := TouchArea {
+                    clicked => {
+                        root.open-context-menu(
+                            more-btn.absolute-position.x - 170px,
+                            more-btn.absolute-position.y + more-btn.height + 4px
+                        );
+                    }
+                }
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("assets/icons/more_horizontal.svg");
+                    colorize: Theme.text-primary;
                 }
             }
         }
     }
 }
 
-component WatchedPathRow inherits Rectangle {
-    in property <string> path-text;
+component InstallerRootRow inherits Rectangle {
+    in property <InstallerRootItem> root-item;
     in property <bool> disabled: false;
 
+    callback toggle-expand();
     callback remove-requested();
 
-    background: Palette.alternate-background;
-    border-color: Theme.content-border;
+    private property <bool> locked-open: root.root-item.detected-count > 0;
+
+    height: 46px;
+    background: root-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
+    border-color: root.locked-open ? Theme.accent : Theme.content-border;
     border-width: 1px;
     border-radius: 6px;
 
+    animate background { duration: 100ms; }
+
+    root-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            if !root.locked-open {
+                root.toggle-expand();
+            }
+        }
+    }
+
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-        spacing: 12px;
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
         alignment: space-between;
 
-        Text {
-            text: root.path-text;
-            font-family: Theme.font-text;
-            font-size: 13px;
-            color: Palette.foreground;
-            vertical-alignment: center;
-            overflow: elide;
+        HorizontalLayout {
             horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 10px;
 
-            TooltipArea {
-                tooltip-text: root.path-text;
+            Image {
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                source: (root.root-item.expanded || root.locked-open)
+                    ? @image-url("assets/icons/chevron_down.svg")
+                    : @image-url("assets/icons/chevron_right.svg");
+                colorize: Theme.text-secondary;
+                opacity: root.locked-open ? 0.5 : 1.0;
+            }
+
+            Image {
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/folder.svg");
+            }
+
+            Text {
+                text: root.root-item.path;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.root-item.path;
+                }
             }
         }
 
-        Button {
-            text: "Remove";
-            enabled: !root.disabled;
-            clicked => {
-                root.remove-requested();
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
+
+            if root.root-item.detected-count > 0: Text {
+                text: root.root-item.detected-count + " detected";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            rm-btn := Rectangle {
+                width: 30px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-control;
+                background: (root.disabled || root.locked-open) ? transparent
+                    : rm-touch.pressed ? Theme.subtle-pressed
+                    : rm-touch.has-hover ? Theme.subtle-hover
+                    : transparent;
+                opacity: (root.disabled || root.locked-open) ? 0.35 : 1.0;
+
+                rm-touch := TooltipArea {
+                    width: 100%;
+                    height: 100%;
+                    tooltip-text: root.locked-open
+                        ? "Cannot remove while review items remain"
+                        : "Remove watched path";
+                    enabled: !root.disabled && !root.locked-open;
+                    clicked => {
+                        if !root.disabled && !root.locked-open {
+                            root.remove-requested();
+                        }
+                    }
+                }
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("assets/icons/delete.svg");
+                    colorize: Theme.text-primary;
+                }
             }
         }
     }
 }
 
 export component InstallerView inherits VerticalLayout {
-    in-out property <string> installer-path: "";
-    in-out property <string> target-base-dir: "";
-    in-out property <string> new-watch-path: "";
-    in property <[string]> watch-paths: [];
+    in property <[InstallerRootItem]> watch-roots: [];
     in property <[InstallDetectedItem]> detected-folders: [];
     in property <bool> is-busy: false;
     in property <bool> session-active: false;
@@ -189,89 +337,34 @@ export component InstallerView inherits VerticalLayout {
     in property <bool> has-reviewed: false;
     in property <string> status-message: "";
 
-    callback launch-installer-requested(string);
     callback finish-review-requested();
     callback cancel-session-requested();
-    callback move-and-link-requested(string, string);
-    callback whitelist-requested(string);
-    callback add-watch-path-requested(string);
+    callback toggle-root-expanded(int);
+    callback add-watch-path-requested();
     callback remove-watch-path-requested(int);
     callback reset-defaults-requested();
+    callback open-folder-context-menu(InstallDetectedItem, length, length);
 
-    spacing: 16px;
+    spacing: 14px;
     alignment: start;
 
-    // Install & Watch section
-    Text {
-        text: "Install & Watch";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
-
-    Rectangle {
+    if root.status-message != "": Rectangle {
         background: Palette.alternate-background;
         border-color: Theme.content-border;
         border-width: 1px;
         border-radius: 6px;
 
-        VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
 
             Text {
-                text: "Launch an .exe or .msi installer, monitor configured paths, and move or whitelist newly created folders.";
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-
-                LineEdit {
-                    text <=> root.installer-path;
-                    placeholder-text: "C:\\Users\\Name\\Downloads\\Setup.exe or .msi";
-                    enabled: !root.is-busy && !root.session-active;
-                    horizontal-stretch: 1;
-                }
-
-                Button {
-                    text: "Launch Installer";
-                    primary: true;
-                    enabled: !root.is-busy && !root.session-active && root.installer-path != "";
-                    clicked => {
-                        root.launch-installer-requested(root.installer-path);
-                    }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-
-                Text {
-                    text: "Target store:";
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    vertical-alignment: center;
-                }
-
-                LineEdit {
-                    text <=> root.target-base-dir;
-                    placeholder-text: "D:\\SymlingStore";
-                    enabled: !root.is-busy;
-                    horizontal-stretch: 1;
-                }
-            }
-
-            if root.status-message != "": Text {
                 text: root.status-message;
                 font-family: Theme.font-text;
                 font-size: 12px;
-                color: Theme.text-secondary;
+                color: Palette.foreground;
                 wrap: word-wrap;
             }
         }
@@ -280,7 +373,7 @@ export component InstallerView inherits VerticalLayout {
     // Active session banner
     if root.session-active: Rectangle {
         background: Palette.alternate-background;
-        border-color: Theme.content-border;
+        border-color: Theme.accent;
         border-width: 1px;
         border-radius: 6px;
 
@@ -337,51 +430,28 @@ export component InstallerView inherits VerticalLayout {
         }
     }
 
-    // Review results section
-    if root.has-reviewed || root.detected-folders.length > 0: VerticalLayout {
-        spacing: 8px;
+    if root.has-reviewed && root.detected-folders.length == 0: Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
 
-        Text {
-            text: "Review Results (" + root.detected-folders.length + ")";
-            font-family: Theme.font-display;
-            font-size: 14px;
-            font-weight: 600;
-            color: Palette.foreground;
-        }
+        HorizontalLayout {
+            padding: 14px;
 
-        if root.detected-folders.length == 0: Rectangle {
-            background: Palette.alternate-background;
-            border-color: Theme.content-border;
-            border-width: 1px;
-            border-radius: 6px;
-
-            HorizontalLayout {
-                padding: 16px;
-
-                Text {
-                    text: "No new or modified top-level folders were detected across the watched paths.";
-                    font-family: Theme.font-text;
-                    font-size: 12.5px;
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        for item in root.detected-folders: DetectedFolderRow {
-            item: item;
-            busy: root.is-busy;
-            move-and-link => {
-                root.move-and-link-requested(item.path, root.target-base-dir);
-            }
-            whitelist => {
-                root.whitelist-requested(item.path);
+            Text {
+                text: "No new or modified top-level folders were detected across the watched paths.";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
             }
         }
     }
 
-    // Watched Paths section
+    // Unified Watched Paths + Review Results Tree
     HorizontalLayout {
+        spacing: 8px;
         alignment: space-between;
 
         VerticalLayout {
@@ -389,7 +459,7 @@ export component InstallerView inherits VerticalLayout {
             spacing: 2px;
 
             Text {
-                text: "Watched Paths (" + root.watch-paths.length + ")";
+                text: "Watched Paths (" + root.watch-roots.length + ")";
                 font-family: Theme.font-display;
                 font-size: 14px;
                 font-weight: 600;
@@ -397,7 +467,7 @@ export component InstallerView inherits VerticalLayout {
             }
 
             Text {
-                text: "Folders monitored for new or modified subfolders while an installer is running.";
+                text: "Monitored folders during installation. Detected subfolders appear beneath their root for manual Move & Link or Whitelist.";
                 font-family: Theme.font-text;
                 font-size: 12px;
                 color: Theme.text-secondary;
@@ -405,47 +475,30 @@ export component InstallerView inherits VerticalLayout {
             }
         }
 
-        Button {
-            text: "Reset Defaults";
-            enabled: !root.is-busy && !root.session-active;
-            clicked => {
-                root.reset-defaults-requested();
-            }
-        }
-    }
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
 
-    Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
-
-            HorizontalLayout {
-                spacing: 8px;
-
-                LineEdit {
-                    text <=> root.new-watch-path;
-                    placeholder-text: "Add folder path to monitor during installation (e.g. C:\\ProgramData)";
-                    enabled: !root.is-busy && !root.session-active;
-                    horizontal-stretch: 1;
+            Button {
+                text: "+ Add folder";
+                enabled: !root.is-busy && !root.session-active;
+                clicked => {
+                    root.add-watch-path-requested();
                 }
+            }
 
-                Button {
-                    text: "Add";
-                    enabled: !root.is-busy && !root.session-active && root.new-watch-path != "";
-                    clicked => {
-                        root.add-watch-path-requested(root.new-watch-path);
-                    }
+            Button {
+                text: "Reset Defaults";
+                enabled: !root.is-busy && !root.session-active;
+                clicked => {
+                    root.reset-defaults-requested();
                 }
             }
         }
     }
 
-    if root.watch-paths.length == 0: Rectangle {
+    if root.watch-roots.length == 0: Rectangle {
         background: Palette.alternate-background;
         border-color: Theme.content-border;
         border-width: 1px;
@@ -455,7 +508,7 @@ export component InstallerView inherits VerticalLayout {
             padding: 16px;
 
             Text {
-                text: "No watched paths configured. Click Reset Defaults to restore standard Windows paths.";
+                text: "No watched paths configured. Click + Add folder or Reset Defaults.";
                 font-family: Theme.font-text;
                 font-size: 12.5px;
                 color: Theme.text-secondary;
@@ -464,11 +517,33 @@ export component InstallerView inherits VerticalLayout {
         }
     }
 
-    for path[idx] in root.watch-paths: WatchedPathRow {
-        path-text: path;
-        disabled: root.is-busy || root.session-active;
-        remove-requested => {
-            root.remove-watch-path-requested(idx);
+    for wr[idx] in root.watch-roots: VerticalLayout {
+        spacing: 6px;
+
+        InstallerRootRow {
+            root-item: wr;
+            disabled: root.is-busy || root.session-active;
+            toggle-expand => {
+                root.toggle-root-expanded(idx);
+            }
+            remove-requested => {
+                root.remove-watch-path-requested(idx);
+            }
+        }
+
+        if wr.expanded && wr.detected-count > 0: VerticalLayout {
+            padding-left: 20px;
+            spacing: 6px;
+
+            for item in root.detected-folders: VerticalLayout {
+                if item.root == wr.path: DetectedFolderRow {
+                    item: item;
+                    busy: root.is-busy;
+                    open-context-menu(ax, ay) => {
+                        root.open-folder-context-menu(item, ax, ay);
+                    }
+                }
+            }
         }
     }
 }

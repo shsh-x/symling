@@ -250,6 +250,42 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
 }
 
 #[test]
+fn sort_rules_reorder_recomputes_conflict_free_priorities() {
+    let db = Db::open_in_memory().unwrap();
+    let root = db
+        .add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::MANUAL)
+        .unwrap();
+
+    // Intentionally create rules with duplicate priorities (100, 100, 100).
+    let r1 = db
+        .add_sort_rule("Rule 1", root, 100, match_kind::FOLDER_NAME_GLOB, "A*", r"D:\Store\A", action_kind::MOVE_AND_LINK)
+        .unwrap();
+    let r2 = db
+        .add_sort_rule("Rule 2", root, 100, match_kind::FOLDER_NAME_GLOB, "B*", r"D:\Store\B", action_kind::MOVE_ONLY)
+        .unwrap();
+    let r3 = db
+        .add_sort_rule("Rule 3", root, 100, match_kind::FOLDER_NAME_GLOB, "C*", r"D:\Store\C", action_kind::MOVE_AND_LINK)
+        .unwrap();
+
+    // Moving r1 up is a no-op.
+    assert!(!db.reorder_sort_rule(r1, true).unwrap());
+    // Move r3 up -> [r1, r3, r2] with priorities [10, 20, 30].
+    assert!(db.reorder_sort_rule(r3, true).unwrap());
+    let rules = db.list_sort_rules_for_root(root).unwrap();
+    let ids: Vec<i64> = rules.iter().map(|r| r.id).collect();
+    let prios: Vec<i64> = rules.iter().map(|r| r.priority).collect();
+    assert_eq!(ids, vec![r1, r3, r2]);
+    assert_eq!(prios, vec![10, 20, 30]);
+
+    // Move r1 down -> [r3, r1, r2] with priorities [10, 20, 30].
+    assert!(db.reorder_sort_rule(r1, false).unwrap());
+    let rules2 = db.list_sort_rules_for_root(root).unwrap();
+    let ids2: Vec<i64> = rules2.iter().map(|r| r.id).collect();
+    assert_eq!(ids2, vec![r3, r1, r2]);
+    assert_eq!(db.next_sort_rule_priority(root).unwrap(), 40);
+}
+
+#[test]
 fn custom_redirects_crud_roundtrip() {
     let db = Db::open_in_memory().unwrap();
     assert!(db.list_custom_redirects().unwrap().is_empty());

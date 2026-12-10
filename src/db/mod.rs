@@ -537,6 +537,71 @@ impl Db {
         rows.collect()
     }
 
+    /// Returns the next conflict-free priority (`max + 10`, or `10` if empty) for `root_id`.
+    pub fn next_sort_rule_priority(&self, root_id: i64) -> Result<i64> {
+        let max_prio: Option<i64> = self.conn.query_row(
+            "SELECT MAX(priority) FROM sort_rules WHERE root_id = ?1",
+            params![root_id],
+            |row| row.get(0),
+        )?;
+        Ok(max_prio.unwrap_or(0) + 10)
+    }
+
+    /// Moves `rule_id` up or down within its `root_id` and recomputes sequential priorities
+    /// (`10, 20, 30, ...`) so priority conflicts cannot occur. Returns `true` if moved.
+    pub fn reorder_sort_rule(&self, rule_id: i64, move_up: bool) -> Result<bool> {
+        let root_id: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT root_id FROM sort_rules WHERE id = ?1",
+                params![rule_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(root_id) = root_id else {
+            return Ok(false);
+        };
+
+        let mut rules = self.list_sort_rules_for_root(root_id)?;
+        let Some(idx) = rules.iter().position(|r| r.id == rule_id) else {
+            return Ok(false);
+        };
+        let target_idx = if move_up {
+            if idx == 0 {
+                return Ok(false);
+            }
+            idx - 1
+        } else {
+            if idx + 1 >= rules.len() {
+                return Ok(false);
+            }
+            idx + 1
+        };
+        rules.swap(idx, target_idx);
+
+        self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let update_res = (|| -> Result<()> {
+            let mut stmt = self
+                .conn
+                .prepare("UPDATE sort_rules SET priority = ?1 WHERE id = ?2")?;
+            for (i, rule) in rules.iter().enumerate() {
+                let prio = ((i as i64) + 1) * 10;
+                stmt.execute(params![prio, rule.id])?;
+            }
+            Ok(())
+        })();
+        match update_res {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT;")?;
+                Ok(true)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
     /// Adds or updates a standalone custom link in `custom_redirects`, returning its `id`.
     pub fn add_custom_redirect(&self, src_path: &str, dst_path: &str) -> Result<i64> {
         let src_path_id = self.intern_path(src_path)?;

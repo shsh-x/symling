@@ -6,13 +6,14 @@ import { DiskInfo, DisksView } from "disks.slint";
 import { SymlinkFolderItem, SymlinkRootItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
-import { InstallDetectedItem, InstallerView } from "installer.slint";
+import { SortRulesDialog } from "sort_rules_dialog.slint";
+import { InstallDetectedItem, InstallerRootItem, InstallerView } from "installer.slint";
 import { TooltipOverlay } from "tooltip.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
 import { ContextMenu } from "context_menu.slint";
 import { MoveDialog } from "move_dialog.slint";
 
-export { Theme, DiskInfo, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
+export { Theme, DiskInfo, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -100,6 +101,7 @@ export component AppWindow inherits Window {
     in-out property <string> settings-default-target-dir: "";
     in-out property <bool> settings-auto-start-watchers: true;
     in-out property <bool> settings-confirm-destructive-actions: true;
+    in-out property <bool> settings-advanced-mode: false;
     in-out property <int> settings-theme-index: 0;
     in-out property <string> settings-db-path: "";
     in-out property <string> settings-app-version: "";
@@ -114,25 +116,23 @@ export component AppWindow inherits Window {
 
     // Watchers state
     in-out property <[WatchRootItem]> watchers-roots: [];
-    in-out property <[string]> watchers-root-labels: [];
-    in-out property <[SortRuleItem]> watchers-rules: [];
     in-out property <bool> watchers-is-busy: false;
     in-out property <string> watchers-status-message: "";
-    in-out property <string> watchers-new-root-path: "";
-    in-out property <bool> watchers-new-root-active: true;
-    in-out property <string> watchers-new-rule-name: "";
-    in-out property <int> watchers-new-rule-root-index: 0;
-    in-out property <int> watchers-new-rule-match-index: 0;
-    in-out property <string> watchers-new-rule-pattern: "";
-    in-out property <string> watchers-new-rule-target-dir: "";
-    in-out property <int> watchers-new-rule-action-index: 0;
-    in-out property <string> watchers-new-rule-priority: "100";
+
+    // SortRulesDialog state
+    in-out property <bool> sort-rules-dialog-open: false;
+    in-out property <int> sort-rules-dialog-root-id: 0;
+    in-out property <string> sort-rules-dialog-root-path: "";
+    in-out property <[SortRuleItem]> sort-rules-dialog-rules: [];
+    in-out property <string> sort-rules-dialog-new-name: "";
+    in-out property <int> sort-rules-dialog-new-match-index: 0;
+    in-out property <string> sort-rules-dialog-new-pattern: "";
+    in-out property <string> sort-rules-dialog-new-target-dir: "";
+    in-out property <int> sort-rules-dialog-new-action-index: 0;
+    in-out property <string> sort-rules-dialog-error: "";
 
     // Installer state
-    in-out property <string> installer-path: "";
-    in-out property <string> installer-target-base-dir: "";
-    in-out property <string> installer-new-watch-path: "";
-    in-out property <[string]> installer-watch-paths: [];
+    in-out property <[InstallerRootItem]> installer-watch-roots: [];
     in-out property <[InstallDetectedItem]> installer-detected-folders: [];
     in-out property <bool> installer-is-busy: false;
     in-out property <bool> installer-session-active: false;
@@ -165,21 +165,25 @@ export component AppWindow inherits Window {
     callback save-default-target-dir(string);
     callback toggle-auto-start-watchers(bool);
     callback toggle-confirm-destructive-actions(bool);
+    callback toggle-advanced-mode(bool);
     callback theme-changed(int);
-    callback add-watch-root-requested(string, bool);
+    callback add-watch-root-requested();
     callback toggle-watch-root-enabled-requested(int, bool);
     callback toggle-watch-root-mode-requested(int, bool);
+    callback open-sort-rules-requested(int, string);
     callback remove-watch-root-requested(int);
-    callback add-sort-rule-requested(string, int, int, string, string, int, string);
+    callback add-sort-rule-requested(int, string, int, string, string, int);
+    callback move-sort-rule-up-requested(int);
+    callback move-sort-rule-down-requested(int);
     callback toggle-sort-rule-enabled-requested(int, bool);
     callback remove-sort-rule-requested(int);
+    callback sort-rules-browse-target-dir-requested();
     callback run-rules-now-requested();
-    callback installer-launch-requested(string);
+    callback installer-launch-requested();
     callback installer-finish-review-requested();
     callback installer-cancel-session-requested();
-    callback installer-move-and-link-requested(string, string);
-    callback installer-whitelist-requested(string);
-    callback installer-add-watch-path-requested(string);
+    callback installer-toggle-root-expanded(int);
+    callback installer-add-watch-path-requested();
     callback installer-remove-watch-path-requested(int);
     callback installer-reset-defaults-requested();
     callback confirm-primary-clicked();
@@ -241,6 +245,32 @@ export component AppWindow inherits Window {
                                 root.symlinks-view-flyout-open = !root.symlinks-view-flyout-open;
                             }
                         }
+
+                        if nav.active-index == 1: Button {
+                            text: "Scan";
+                            enabled: !root.watchers-is-busy;
+                            clicked => {
+                                root.run-rules-now-requested();
+                            }
+                        }
+
+                        if nav.active-index == 1: Button {
+                            text: "Add folder";
+                            primary: true;
+                            enabled: !root.watchers-is-busy;
+                            clicked => {
+                                root.add-watch-root-requested();
+                            }
+                        }
+
+                        if nav.active-index == 2: Button {
+                            text: "Launch installer";
+                            primary: true;
+                            enabled: !root.installer-is-busy && !root.installer-session-active;
+                            clicked => {
+                                root.installer-launch-requested();
+                            }
+                        }
                     }
 
                     ScrollView {
@@ -276,36 +306,16 @@ export component AppWindow inherits Window {
 
                             if nav.active-index == 1: WatchersView {
                                 watch-roots: root.watchers-roots;
-                                watch-root-labels: root.watchers-root-labels;
-                                sort-rules: root.watchers-rules;
                                 is-busy: root.watchers-is-busy;
                                 status-message <=> root.watchers-status-message;
-                                new-root-path <=> root.watchers-new-root-path;
-                                new-root-active <=> root.watchers-new-root-active;
-                                new-rule-name <=> root.watchers-new-rule-name;
-                                new-rule-root-index <=> root.watchers-new-rule-root-index;
-                                new-rule-match-index <=> root.watchers-new-rule-match-index;
-                                new-rule-pattern <=> root.watchers-new-rule-pattern;
-                                new-rule-target-dir <=> root.watchers-new-rule-target-dir;
-                                new-rule-action-index <=> root.watchers-new-rule-action-index;
-                                new-rule-priority <=> root.watchers-new-rule-priority;
-                                add-watch-root(path, active) => { root.add-watch-root-requested(path, active); }
                                 toggle-watch-root-enabled(id, enabled) => { root.toggle-watch-root-enabled-requested(id, enabled); }
                                 toggle-watch-root-mode(id, active) => { root.toggle-watch-root-mode-requested(id, active); }
+                                open-sort-rules(id, path) => { root.open-sort-rules-requested(id, path); }
                                 remove-watch-root(id) => { root.remove-watch-root-requested(id); }
-                                add-sort-rule(name, root-idx, match-idx, pat, target, action-idx, prio) => {
-                                    root.add-sort-rule-requested(name, root-idx, match-idx, pat, target, action-idx, prio);
-                                }
-                                toggle-sort-rule-enabled(id, enabled) => { root.toggle-sort-rule-enabled-requested(id, enabled); }
-                                remove-sort-rule(id) => { root.remove-sort-rule-requested(id); }
-                                run-rules-now => { root.run-rules-now-requested(); }
                             }
 
                             if nav.active-index == 2: InstallerView {
-                                installer-path <=> root.installer-path;
-                                target-base-dir <=> root.installer-target-base-dir;
-                                new-watch-path <=> root.installer-new-watch-path;
-                                watch-paths: root.installer-watch-paths;
+                                watch-roots: root.installer-watch-roots;
                                 detected-folders: root.installer-detected-folders;
                                 is-busy: root.installer-is-busy;
                                 session-active: root.installer-session-active;
@@ -313,14 +323,21 @@ export component AppWindow inherits Window {
                                 session-status-text: root.installer-session-status-text;
                                 has-reviewed: root.installer-has-reviewed;
                                 status-message: root.installer-status-message;
-                                launch-installer-requested(path) => { root.installer-launch-requested(path); }
                                 finish-review-requested => { root.installer-finish-review-requested(); }
                                 cancel-session-requested => { root.installer-cancel-session-requested(); }
-                                move-and-link-requested(src, dst-base) => { root.installer-move-and-link-requested(src, dst-base); }
-                                whitelist-requested(path) => { root.installer-whitelist-requested(path); }
-                                add-watch-path-requested(path) => { root.installer-add-watch-path-requested(path); }
+                                toggle-root-expanded(idx) => { root.installer-toggle-root-expanded(idx); }
+                                add-watch-path-requested => { root.installer-add-watch-path-requested(); }
                                 remove-watch-path-requested(idx) => { root.installer-remove-watch-path-requested(idx); }
                                 reset-defaults-requested => { root.installer-reset-defaults-requested(); }
+                                open-folder-context-menu(item, ax, ay) => {
+                                    root.context-menu-path = item.path;
+                                    root.context-menu-is-linked = item.is-reparse-point;
+                                    root.context-menu-is-whitelisted = item.is-whitelisted;
+                                    root.context-menu-is-locked = false;
+                                    root.context-menu-x = ax;
+                                    root.context-menu-y = ay;
+                                    root.context-menu-open = true;
+                                }
                             }
 
                             if nav.active-index == 3: DisksView {
@@ -331,6 +348,7 @@ export component AppWindow inherits Window {
                                 default-target-dir <=> root.settings-default-target-dir;
                                 auto-start-watchers <=> root.settings-auto-start-watchers;
                                 confirm-destructive-actions <=> root.settings-confirm-destructive-actions;
+                                advanced-mode <=> root.settings-advanced-mode;
                                 theme-index <=> root.settings-theme-index;
                                 db-path: root.settings-db-path;
                                 app-version: root.settings-app-version;
@@ -338,6 +356,7 @@ export component AppWindow inherits Window {
                                 save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
                                 toggle-auto-start-watchers(enabled) => { root.toggle-auto-start-watchers(enabled); }
                                 toggle-confirm-destructive-actions(enabled) => { root.toggle-confirm-destructive-actions(enabled); }
+                                toggle-advanced-mode(enabled) => { root.toggle-advanced-mode(enabled); }
                                 theme-changed(idx) => {
                                     root.apply-theme(idx);
                                     root.theme-changed(idx);
@@ -432,6 +451,29 @@ export component AppWindow inherits Window {
             root.move-and-link-confirmed(src, base, name, root.move-dialog-is-custom-link);
         }
         cancel-clicked => { root.move-dialog-open = false; }
+    }
+
+    SortRulesDialog {
+        is-open <=> root.sort-rules-dialog-open;
+        root-id: root.sort-rules-dialog-root-id;
+        root-path: root.sort-rules-dialog-root-path;
+        rules: root.sort-rules-dialog-rules;
+        is-busy: root.watchers-is-busy;
+        new-name <=> root.sort-rules-dialog-new-name;
+        new-match-index <=> root.sort-rules-dialog-new-match-index;
+        new-pattern <=> root.sort-rules-dialog-new-pattern;
+        new-target-dir <=> root.sort-rules-dialog-new-target-dir;
+        new-action-index <=> root.sort-rules-dialog-new-action-index;
+        error-message <=> root.sort-rules-dialog-error;
+        add-rule-requested(rid, name, midx, pat, target, aidx) => {
+            root.add-sort-rule-requested(rid, name, midx, pat, target, aidx);
+        }
+        move-rule-up-requested(id) => { root.move-sort-rule-up-requested(id); }
+        move-rule-down-requested(id) => { root.move-sort-rule-down-requested(id); }
+        toggle-rule-enabled-requested(id, en) => { root.toggle-sort-rule-enabled-requested(id, en); }
+        remove-rule-requested(id) => { root.remove-sort-rule-requested(id); }
+        browse-target-dir-requested => { root.sort-rules-browse-target-dir-requested(); }
+        close-clicked => { root.sort-rules-dialog-open = false; }
     }
 
     ConfirmDialog {

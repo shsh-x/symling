@@ -1,0 +1,384 @@
+import { Button, ComboBox, LineEdit, Palette, ScrollView, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
+import { SortRuleItem } from "watchers.slint";
+
+component DialogIconButton inherits Rectangle {
+    in property <image> icon-source;
+    in property <string> tooltip-text: "";
+    in property <bool> enabled: true;
+
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.radius-control;
+    background: !root.enabled ? transparent
+        : touch.pressed ? Theme.subtle-pressed
+        : touch.has-hover ? Theme.subtle-hover
+        : transparent;
+    opacity: root.enabled ? 1.0 : 0.35;
+
+    touch := TooltipArea {
+        width: 100%;
+        height: 100%;
+        tooltip-text: root.tooltip-text;
+        enabled: root.enabled;
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    Image {
+        width: 14px;
+        height: 14px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon-source;
+        colorize: Theme.text-primary;
+    }
+}
+
+component SortRuleCard inherits Rectangle {
+    in property <SortRuleItem> item;
+    in property <bool> can-move-up: true;
+    in property <bool> can-move-down: true;
+    in property <bool> busy: false;
+
+    callback move-up();
+    callback move-down();
+    callback toggle-enabled(bool);
+    callback remove-requested();
+
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+        alignment: space-between;
+
+        // Priority reorder buttons (Up / Down)
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 2px;
+            alignment: start;
+
+            DialogIconButton {
+                y: (parent.height - self.height) / 2;
+                icon-source: @image-url("assets/icons/arrow_up.svg");
+                tooltip-text: "Move rule up (higher priority)";
+                enabled: !root.busy && root.can-move-up;
+                clicked => { root.move-up(); }
+            }
+
+            DialogIconButton {
+                y: (parent.height - self.height) / 2;
+                icon-source: @image-url("assets/icons/arrow_down.svg");
+                tooltip-text: "Move rule down (lower priority)";
+                enabled: !root.busy && root.can-move-down;
+                clicked => { root.move-down(); }
+            }
+        }
+
+        // Rule details
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.item.name;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: root.item.enabled ? Palette.foreground : Theme.text-secondary;
+                overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.item.name;
+                }
+            }
+
+            Text {
+                text: root.item.match-kind-text + ": " + root.item.pattern;
+                font-family: Theme.font-text;
+                font-size: 11.5px;
+                color: Theme.text-secondary;
+                overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: parent.text;
+                }
+            }
+
+            Text {
+                text: root.item.action-kind-text + " -> " + root.item.target-dir;
+                font-family: Theme.font-text;
+                font-size: 11.5px;
+                color: Theme.text-tertiary;
+                overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: parent.text;
+                }
+            }
+        }
+
+        // Right: Enable Switch + Delete button
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 6px;
+            alignment: end;
+
+            Switch {
+                checked: root.item.enabled;
+                enabled: !root.busy;
+                toggled => {
+                    root.toggle-enabled(self.checked);
+                }
+            }
+
+            DialogIconButton {
+                y: (parent.height - self.height) / 2;
+                icon-source: @image-url("assets/icons/delete.svg");
+                tooltip-text: "Remove rule";
+                enabled: !root.busy;
+                clicked => { root.remove-requested(); }
+            }
+        }
+    }
+}
+
+export component SortRulesDialog inherits Rectangle {
+    in-out property <bool> is-open: false;
+    in-out property <int> root-id: 0;
+    in-out property <string> root-path: "";
+    in-out property <[SortRuleItem]> rules: [];
+    in-out property <bool> is-busy: false;
+
+    in-out property <string> new-name: "";
+    in-out property <int> new-match-index: 0;
+    in-out property <string> new-pattern: "";
+    in-out property <string> new-target-dir: "";
+    in-out property <int> new-action-index: 0;
+    in-out property <string> error-message: "";
+
+    callback add-rule-requested(int, string, int, string, string, int);
+    callback move-rule-up-requested(int);
+    callback move-rule-down-requested(int);
+    callback toggle-rule-enabled-requested(int, bool);
+    callback remove-rule-requested(int);
+    callback browse-target-dir-requested();
+    callback close-clicked();
+
+    visible: root.is-open;
+    width: 100%;
+    height: 100%;
+    background: Theme.overlay-dim;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.close-clicked(); }
+    }
+
+    Rectangle {
+        width: min(640px, max(420px, root.width - 48px));
+        height: min(dialog-layout.preferred-height, root.height - 40px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.content-bg;
+        border-color: Theme.window-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        dialog-layout := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+
+            VerticalLayout {
+                spacing: 2px;
+
+                Text {
+                    text: "Auto-Sort Rules";
+                    font-family: Theme.font-display;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                }
+
+                Text {
+                    text: root.root-path;
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+
+                    TooltipArea {
+                        tooltip-text: root.root-path;
+                    }
+                }
+            }
+
+            if root.rules.length == 0: Rectangle {
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: 6px;
+
+                HorizontalLayout {
+                    padding: 14px;
+
+                    Text {
+                        text: "No auto-sort rules for this folder yet. Add one below.";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                    }
+                }
+            }
+
+            if root.rules.length > 0: ScrollView {
+                height: min(210px, rules-col.preferred-height);
+
+                rules-col := VerticalLayout {
+                    spacing: 6px;
+
+                    for rule[idx] in root.rules: SortRuleCard {
+                        item: rule;
+                        can-move-up: idx > 0;
+                        can-move-down: idx + 1 < root.rules.length;
+                        busy: root.is-busy;
+                        move-up => { root.move-rule-up-requested(rule.id); }
+                        move-down => { root.move-rule-down-requested(rule.id); }
+                        toggle-enabled(checked) => { root.toggle-rule-enabled-requested(rule.id, checked); }
+                        remove-requested => { root.remove-rule-requested(rule.id); }
+                    }
+                }
+            }
+
+            // Add-rule form
+            Rectangle {
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: 6px;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+
+                    Text {
+                        text: "Add rule";
+                        font-family: Theme.font-text;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        LineEdit {
+                            text <=> root.new-name;
+                            placeholder-text: "Rule name (e.g. Archive Large ISOs)";
+                            horizontal-stretch: 1;
+                            enabled: !root.is-busy;
+                        }
+
+                        ComboBox {
+                            model: ["Move & Link", "Move only"];
+                            current-index <=> root.new-action-index;
+                            width: 140px;
+                            enabled: !root.is-busy;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        ComboBox {
+                            model: ["Folder Glob", "File Extension", "Size > MB"];
+                            current-index <=> root.new-match-index;
+                            width: 150px;
+                            enabled: !root.is-busy;
+                        }
+
+                        LineEdit {
+                            text <=> root.new-pattern;
+                            placeholder-text: "Pattern (e.g. *Cache*, iso, 500)";
+                            horizontal-stretch: 1;
+                            enabled: !root.is-busy;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        LineEdit {
+                            text <=> root.new-target-dir;
+                            placeholder-text: "Target directory (e.g. D:\\SymlingStore\\Sorted)";
+                            horizontal-stretch: 1;
+                            enabled: !root.is-busy;
+                        }
+
+                        Button {
+                            text: "Browse...";
+                            enabled: !root.is-busy;
+                            clicked => {
+                                root.browse-target-dir-requested();
+                            }
+                        }
+
+                        Button {
+                            text: "Add rule";
+                            primary: true;
+                            enabled: !root.is-busy;
+                            clicked => {
+                                root.add-rule-requested(
+                                    root.root-id,
+                                    root.new-name,
+                                    root.new-match-index,
+                                    root.new-pattern,
+                                    root.new-target-dir,
+                                    root.new-action-index,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.error-message != "": Text {
+                text: root.error-message;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.is-dark ? #ff99a4 : #c42b1c;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+
+                Button {
+                    text: "Close";
+                    clicked => { root.close-clicked(); }
+                }
+            }
+        }
+    }
+}

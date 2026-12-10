@@ -90,7 +90,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Unify all UI icons into `ui/assets/icons/*.svg`, expand `ui/theme.slint` WinUI 3 surface/layer/radius tokens, and support Windows system accent color in `Auto` theme mode
 - [x] **4.4b Unified `Symlinks` (Overview + Symlinks) + `MoveDialog` + `ContextMenu` + `Custom Links`**
   - Replace `Overview` + `Symlinks` with unified `Symlinks` folder tree, `View` header filter (`Show Linked` / `Show Whitelisted`), `ContextMenu` (RMB + `...`), `MoveDialog` (pick/create subfolder in store + optional rename), physical-path tooltip, and `Custom Links` section
-- [ ] **4.4c `Watchers` & `Installer` Redesign**
+- [x] **4.4c `Watchers` & `Installer` Redesign**
   - `Watchers`: `Scan` and `Add folder` in `PageHeader` (native picker), compact cards (left switch, path, `Auto` checkbox, trash icon), and modal `SortRulesDialog` with `↑`/`↓` card reordering
   - `Installer`: `Launch installer` in `PageHeader`, unified `Watched paths + Review results` tree (non-collapsible when items found), manual `Move & Link...` / `Whitelist` only
 - [ ] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
