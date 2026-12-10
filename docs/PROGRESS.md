@@ -86,8 +86,20 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.3 Confirmation Modals & Smart Whitelist**
   - Reusable Fluent `ConfirmDialog` for destructive/move/undo actions
   - Whitelist button on an already-linked folder offers "Restore folder back & add to whitelist"
-- [ ] **4.4 Strict WinUI 3 / Fluent 2 Visual Pass**
-  - Expand `ui/theme.slint` tokens, align spacing/headers/action placement across all pages, remove ad-hoc translucent/colored-border elements, verify Light/Dark & `--demo`
+- [ ] **4.4a Icons (`ui/assets/icons/`) & WinUI 3 Theme System**
+  - Unify all UI icons into `ui/assets/icons/*.svg`, expand `ui/theme.slint` WinUI 3 surface/layer/radius tokens, and support Windows system accent color in `Auto` theme mode
+- [ ] **4.4b Unified `Symlinks` (Overview + Symlinks) + `MoveDialog` + `ContextMenu` + `Custom Links`**
+  - Replace `Overview` + `Symlinks` with unified `Symlinks` folder tree, `View` header filter (`Show Linked` / `Show Whitelisted`), `ContextMenu` (RMB + `...`), `MoveDialog` (pick/create subfolder in store + optional rename), physical-path tooltip, and `Custom Links` section
+- [ ] **4.4c `Watchers` & `Installer` Redesign**
+  - `Watchers`: `Scan` and `Add folder` in `PageHeader` (native picker), compact cards (left switch, path, `Auto` checkbox, trash icon), and modal `SortRulesDialog` with `↑`/`↓` card reordering
+  - `Installer`: `Launch installer` in `PageHeader`, unified `Watched paths + Review results` tree (non-collapsible when items found), manual `Move & Link...` / `Whitelist` only
+- [ ] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
+  - `History` tab (gated by `Advanced mode` in `Settings`) with expandable **File Operations** and **UI & Config Changes** categories + co-dependent undo detection
+  - `Disks`: per-drive color dots and source-drive dot badges with folder-count tooltips
+- [ ] **4.4e `Settings` Reorganization & `Backup & Restore`**
+  - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), including `Launch on startup` + `Start minimized` (gated by startup) and auto-scan conditions, plus selective export and mandatory drive/path mapping wizard on restore
+- [ ] **4.4f Final WinUI 3 Visual Polish & `--demo` Sync**
+  - Align spacing, animations, Light/Dark/Auto themes, `900x600` & maximized layouts, and `--demo` mock data across all redesigned screens
 
 ---
 

@@ -18,7 +18,14 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 - `src/installer/` — (Phase 3) Install & Watch runner: launches `.exe`/`.msi`, monitors configurable root paths, and collects new/modified folders for review.
 - `src/app/` — UI glue & Slint callback bindings (`core.rs`, `watchers.rs`, `installer.rs`, `demo.rs`). No business logic here.
 - `src/main.rs` — Thin entrypoint: initializes window, `win11::CbtHookGuard`, and delegates to `src/app/`.
-- `ui/` — Slint UI only (`fluent` style). No business logic; strictly follow WinUI 3 / Fluent 2 using `std-widgets.slint` (`Button`, `LineEdit`, `CheckBox`, `Switch`, `ComboBox`, `ScrollView`, `ProgressIndicator`, `Palette`) + `Theme` tokens from `ui/theme.slint`. Do NOT invent custom translucent colored cards/badges/borders when a standard `fluent` widget or `Theme` token fits.
+- `ui/` — Slint UI only (`fluent` style). No business logic; strictly follow WinUI 3 / Fluent 2 using `std-widgets.slint` (`Button`, `LineEdit`, `CheckBox`, `Switch`, `ComboBox`, `ScrollView`, `ProgressIndicator`, `Palette`) + `Theme` tokens from `ui/theme.slint`. Do NOT invent custom translucent colored cards/badges/borders when a standard `fluent` widget or `Theme` token fits. Store all UI icons uniformly as `.svg` files in `ui/assets/icons/` (referenced via `@image-url(...)`).
+
+## Unified UI Terminology
+- Always use **`Link`** terminology across `Symlinks`, `Installer`, `History`, and `Disks`:
+  - Folder states: **`Normal`**, **`Linked`**, **`Whitelisted`**
+  - Primary action: **`Move & Link...`** (never `Redirect` or standalone `Move` in `Symlinks`/`Installer`)
+  - Standalone manual links outside watched roots: **`Custom Links`**
+- **`Move only`** is used strictly inside `Watchers` auto-sort rule options.
 
 ## Prohibitions (Do NOT)
 - Do NOT modify `src/win11.rs`, `src/disks.rs`, or `ui/titlebar.slint` unless explicitly asked.
