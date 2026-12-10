@@ -1,13 +1,21 @@
-import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, Switch } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export component SettingsView inherits VerticalLayout {
     in-out property <string> default-target-dir: "";
+    in-out property <bool> auto-start-watchers: true;
+    in-out property <bool> confirm-destructive-actions: true;
+    in-out property <int> theme-index: 0; // 0 = Auto, 1 = Light, 2 = Dark
+    in property <string> default-link-kind-label: "NTFS Junction (No Admin required)";
     in property <string> db-path: "";
     in property <string> app-version: "";
     in property <string> status-message: "";
 
     callback save-default-target-dir(string);
+    callback toggle-auto-start-watchers(bool);
+    callback toggle-confirm-destructive-actions(bool);
+    callback theme-changed(int);
 
     spacing: 16px;
     alignment: start;
@@ -29,7 +37,7 @@ export component SettingsView inherits VerticalLayout {
 
         VerticalLayout {
             padding: 16px;
-            spacing: 10px;
+            spacing: 12px;
 
             VerticalLayout {
                 spacing: 2px;
@@ -69,12 +77,200 @@ export component SettingsView inherits VerticalLayout {
                 }
             }
 
+            Rectangle {
+                height: 1px;
+                background: Theme.content-border;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+
+                    Text {
+                        text: "Default link type";
+                        font-family: Theme.font-text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "NTFS junctions redirect folders transparently without requiring administrator privileges.";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Text {
+                    text: root.default-link-kind-label;
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
             if root.status-message != "": Text {
                 text: root.status-message;
                 font-family: Theme.font-text;
                 font-size: 12px;
                 color: Theme.text-secondary;
                 wrap: word-wrap;
+            }
+        }
+    }
+
+    // Behavior & Safety section
+    Text {
+        text: "Behavior & Safety";
+        font-family: Theme.font-display;
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+
+                    Text {
+                        text: "Auto-start background watchers";
+                        font-family: Theme.font-text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "Start active folder watchers automatically when Symling launches.";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Switch {
+                    checked <=> root.auto-start-watchers;
+                    toggled => {
+                        root.toggle-auto-start-watchers(self.checked);
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.content-border;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+
+                    Text {
+                        text: "Confirm destructive actions";
+                        font-family: Theme.font-text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "Prompt for confirmation before moving folders, creating junctions, or rolling back transactions.";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Switch {
+                    checked <=> root.confirm-destructive-actions;
+                    toggled => {
+                        root.toggle-confirm-destructive-actions(self.checked);
+                    }
+                }
+            }
+        }
+    }
+
+    // Appearance section
+    Text {
+        text: "Appearance";
+        font-family: Theme.font-display;
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+
+    Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+
+                    Text {
+                        text: "App theme";
+                        font-family: Theme.font-text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "Auto follows your Windows system light or dark mode.";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                ComboBox {
+                    model: ["Auto (Windows)", "Light", "Dark"];
+                    current-index <=> root.theme-index;
+                    width: 170px;
+                    selected => {
+                        root.theme-changed(self.current-index);
+                    }
+                }
             }
         }
     }
@@ -120,6 +316,10 @@ export component SettingsView inherits VerticalLayout {
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
+
+                    TooltipArea {
+                        tooltip-text: root.db-path;
+                    }
                 }
             }
 

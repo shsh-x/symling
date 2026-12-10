@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { NavBar } from "navbar.slint";
@@ -8,6 +8,7 @@ import { SymlinkFolderItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 import { InstallDetectedItem, InstallerView } from "installer.slint";
+import { TooltipOverlay } from "tooltip.slint";
 
 export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
 
@@ -78,9 +79,18 @@ export component AppWindow inherits Window {
 
     // Settings state
     in-out property <string> settings-default-target-dir: "";
+    in-out property <bool> settings-auto-start-watchers: true;
+    in-out property <bool> settings-confirm-destructive-actions: true;
+    in-out property <int> settings-theme-index: 0;
     in-out property <string> settings-db-path: "";
     in-out property <string> settings-app-version: "";
     in-out property <string> settings-status-message: "";
+
+    public function apply-theme(index: int) {
+        Palette.color-scheme = index == 1 ? ColorScheme.light
+            : index == 2 ? ColorScheme.dark
+            : ColorScheme.unknown;
+    }
 
     // Watchers state
     in-out property <[WatchRootItem]> watchers-roots: [];
@@ -122,6 +132,9 @@ export component AppWindow inherits Window {
     callback move-and-link-requested(string, string);
     callback toggle-whitelist-requested(string, bool);
     callback save-default-target-dir(string);
+    callback toggle-auto-start-watchers(bool);
+    callback toggle-confirm-destructive-actions(bool);
+    callback theme-changed(int);
     callback add-watch-root-requested(string, bool);
     callback toggle-watch-root-enabled-requested(int, bool);
     callback toggle-watch-root-mode-requested(int, bool);
@@ -279,10 +292,19 @@ export component AppWindow inherits Window {
 
                             if nav.active-index == 5: SettingsView {
                                 default-target-dir <=> root.settings-default-target-dir;
+                                auto-start-watchers <=> root.settings-auto-start-watchers;
+                                confirm-destructive-actions <=> root.settings-confirm-destructive-actions;
+                                theme-index <=> root.settings-theme-index;
                                 db-path: root.settings-db-path;
                                 app-version: root.settings-app-version;
                                 status-message: root.settings-status-message;
                                 save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
+                                toggle-auto-start-watchers(enabled) => { root.toggle-auto-start-watchers(enabled); }
+                                toggle-confirm-destructive-actions(enabled) => { root.toggle-confirm-destructive-actions(enabled); }
+                                theme-changed(idx) => {
+                                    root.apply-theme(idx);
+                                    root.theme-changed(idx);
+                                }
                             }
                         }
                     }
@@ -290,5 +312,10 @@ export component AppWindow inherits Window {
             }
         }
     }
+    }
+
+    TooltipOverlay {
+        window-width: root.width;
+        window-height: root.height;
     }
 }

@@ -4,7 +4,9 @@ use crate::db::{Db, tx_kind, tx_status};
 use crate::engine;
 use crate::fs;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
-use crate::{AppWindow, SymlinkFolderItem, TxSummaryItem};
+use crate::{AppWindow, SymlinkFolderItem, Theme, TxSummaryItem};
+use raw_window_handle::HasWindowHandle;
+use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,6 +27,10 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
 
     let mut effective_target_base = default_target_base;
+    let mut auto_start_watchers = true;
+    let mut confirm_destructive = true;
+    let mut theme_index = 0i32;
+
     if let Ok(db) = Db::open(&db_path) {
         refresh_overview(ui, &db);
         refresh_watchers(ui, &db);
@@ -34,16 +40,35 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
                 effective_target_base = trimmed.to_string();
             }
         }
+        if let Ok(Some(val)) = db.get_setting("auto_start_watchers") {
+            auto_start_watchers = !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
+        }
+        if let Ok(Some(val)) = db.get_setting("confirm_destructive_actions") {
+            confirm_destructive = !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
+        }
+        if let Ok(Some(val)) = db.get_setting("app_theme") {
+            theme_index = match val.trim().to_ascii_lowercase().as_str() {
+                "light" => 1,
+                "dark" => 2,
+                _ => 0,
+            };
+        }
     }
     ui.set_symlinks_target_base_dir(effective_target_base.clone().into());
     ui.set_settings_default_target_dir(effective_target_base.clone().into());
+    ui.set_settings_auto_start_watchers(auto_start_watchers);
+    ui.set_settings_confirm_destructive_actions(confirm_destructive);
+    ui.set_settings_theme_index(theme_index);
+    ui.invoke_apply_theme(theme_index);
     ui.set_installer_target_base_dir(effective_target_base.clone().into());
     ui.set_watchers_new_rule_target_dir(format!("{effective_target_base}\\Sorted").into());
 
     let suppression = SuppressionSet::default();
     let active_watcher: Arc<Mutex<Option<DebouncedWatcher>>> = Arc::new(Mutex::new(None));
-    if let Err(err) = sync_watcher(&db_path, &active_watcher, &suppression, ui.as_weak()) {
-        ui.set_watchers_status_message(format!("Watcher startup warning: {err}").into());
+    if auto_start_watchers {
+        if let Err(err) = sync_watcher(&db_path, &active_watcher, &suppression, ui.as_weak()) {
+            ui.set_watchers_status_message(format!("Watcher startup warning: {err}").into());
+        }
     }
 
     let ui_weak = ui.as_weak();
@@ -67,6 +92,67 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             Err(err) => {
                 ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
             }
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_auto_watch = db_path.clone();
+    let watcher_ref_setting = Arc::clone(&active_watcher);
+    let sup_ref_setting = suppression.clone();
+    ui.on_toggle_auto_start_watchers(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) = Db::open(&db_path_auto_watch).and_then(|db| db.set_setting("auto_start_watchers", val)) {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+            return;
+        }
+        if enabled {
+            if let Err(err) = sync_watcher(&db_path_auto_watch, &watcher_ref_setting, &sup_ref_setting, ui.as_weak()) {
+                ui.set_settings_status_message(format!("Saved setting, watcher warning: {err}").into());
+            } else {
+                ui.set_settings_status_message("Auto-start watchers enabled.".into());
+            }
+        } else {
+            if let Ok(mut guard) = watcher_ref_setting.lock() {
+                *guard = None;
+            }
+            ui.set_settings_status_message("Auto-start watchers disabled.".into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_confirm = db_path.clone();
+    ui.on_toggle_confirm_destructive_actions(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Err(err) = Db::open(&db_path_confirm).and_then(|db| db.set_setting("confirm_destructive_actions", val)) {
+            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
+        } else {
+            ui.set_settings_status_message(
+                if enabled {
+                    "Confirmation prompts enabled for destructive actions."
+                } else {
+                    "Confirmation prompts disabled."
+                }
+                .into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_path_theme = db_path.clone();
+    ui.on_theme_changed(move |idx| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = match idx {
+            1 => "light",
+            2 => "dark",
+            _ => "auto",
+        };
+        if let Err(err) = Db::open(&db_path_theme).and_then(|db| db.set_setting("app_theme", val)) {
+            ui.set_settings_status_message(format!("Failed to save theme: {err}").into());
+        } else {
+            sync_dwm_theme(&ui);
+            ui.set_settings_status_message(format!("Theme set to {val}.").into());
         }
     });
 
@@ -285,6 +371,26 @@ fn spawn_undo(ui: &AppWindow, db_path: &Path, tx_id: Option<i64>) {
                 refresh_overview(&ui, &db);
             }
         });
+    });
+}
+
+pub(crate) fn sync_dwm_theme(ui: &AppWindow) {
+    let is_dark = ui.global::<Theme>().get_is_dark();
+    ui.window().with_winit_window(|winit_win| {
+        if let Ok(handle) = winit_win.window_handle() {
+            if let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw() {
+                let hwnd = win32.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+                let dark_val: windows_sys::Win32::Foundation::BOOL = if is_dark { 1 } else { 0 };
+                unsafe {
+                    windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                        hwnd,
+                        windows_sys::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                        &dark_val as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of::<windows_sys::Win32::Foundation::BOOL>() as u32,
+                    );
+                }
+            }
+        }
     });
 }
 

@@ -1,3 +1,4 @@
+use super::core::sync_dwm_theme;
 use super::installer::set_installer_watch_paths_model;
 use crate::{AppWindow, InstallDetectedItem, SortRuleItem, SymlinkFolderItem, TxSummaryItem, WatchRootItem};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -253,6 +254,41 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
         );
     });
 
+    let ui_weak = ui.as_weak();
+    ui.on_toggle_auto_start_watchers(move |enabled| {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_settings_status_message(
+                format!("Demo mode: auto-start watchers set to {enabled} (not saved to disk).")
+                    .into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_toggle_confirm_destructive_actions(move |enabled| {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_settings_status_message(
+                format!("Demo mode: confirm destructive actions set to {enabled} (not saved to disk).")
+                    .into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_theme_changed(move |idx| {
+        if let Some(ui) = ui_weak.upgrade() {
+            sync_dwm_theme(&ui);
+            let label = match idx {
+                1 => "Light",
+                2 => "Dark",
+                _ => "Auto",
+            };
+            ui.set_settings_status_message(
+                format!("Demo mode: theme switched to {label} (not saved to disk).").into(),
+            );
+        }
+    });
+
     setup_demo_watchers(ui);
     setup_demo_installer(ui);
 }
@@ -305,7 +341,7 @@ fn setup_demo_watchers(ui: &AppWindow) {
         },
         WatchRootItem {
             id: 2,
-            path: "C:\\Users\\Administrator\\AppData\\Local\\Temp".into(),
+            path: "C:\\Users\\Administrator\\AppData\\Local\\Temp\\LongNestedWorkspaceRoot\\BuildArtifacts\\Telemetry".into(),
             enabled: true,
             is_active: false,
             mode_text: "Manual".into(),
@@ -327,13 +363,13 @@ fn setup_demo_watchers(ui: &AppWindow) {
         },
         SortRuleItem {
             id: 2,
-            name: "Offload Cache Folders".into(),
+            name: "Offload Very Long Cache And Telemetry Folders Across Nested Build Workspaces".into(),
             root_id: 2,
-            root_path: "C:\\Users\\Administrator\\AppData\\Local\\Temp".into(),
+            root_path: "C:\\Users\\Administrator\\AppData\\Local\\Temp\\LongNestedWorkspaceRoot\\BuildArtifacts\\Telemetry".into(),
             priority: 20,
             match_kind_text: "Folder Glob".into(),
-            pattern: "*Cache*".into(),
-            target_dir: "D:\\SymlingStore\\TempCaches".into(),
+            pattern: "*Cache*_Telemetry_ShaderPack_v2026_*".into(),
+            target_dir: "E:\\ExternalNVMe\\VeryLongStoreDirectoryName\\TempCaches\\BuildArtifacts\\Offloaded".into(),
             action_kind_text: "Move & Link".into(),
             enabled: true,
         },
@@ -536,6 +572,7 @@ fn setup_demo_installer(ui: &AppWindow) {
         PathBuf::from("C:\\Users\\Administrator\\AppData\\LocalLow"),
         PathBuf::from("C:\\Users\\Administrator\\Documents"),
         PathBuf::from("C:\\ProgramData"),
+        PathBuf::from("C:\\Users\\Administrator\\AppData\\Local\\Packages\\VeryLongEnterpriseVendorPackage_8wekyb3d8bbwe\\LocalCache\\Roaming"),
     ];
     set_installer_watch_paths_model(ui, &demo_roots);
     ui.set_installer_target_base_dir("D:\\SymlingStore".into());

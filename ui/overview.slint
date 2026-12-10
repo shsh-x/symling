@@ -1,5 +1,6 @@
 import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export struct TxSummaryItem {
     id: int,
@@ -46,6 +47,10 @@ component StatCard inherits Rectangle {
             font-size: 12px;
             color: Theme.text-tertiary;
             overflow: elide;
+
+            TooltipArea {
+                tooltip-text: root.sublabel;
+            }
         }
     }
 }
@@ -100,6 +105,10 @@ component TxRow inherits Rectangle {
                 font-size: 12px;
                 color: Theme.text-secondary;
                 overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.tx.summary-text;
+                }
             }
         }
 

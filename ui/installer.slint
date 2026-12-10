@@ -1,5 +1,6 @@
 import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export struct InstallDetectedItem {
     name: string,
@@ -48,6 +49,10 @@ component DetectedFolderRow inherits Rectangle {
                     overflow: elide;
                     vertical-alignment: center;
                     horizontal-stretch: 0;
+
+                    TooltipArea {
+                        tooltip-text: root.item.name;
+                    }
                 }
 
                 Text {
@@ -60,6 +65,10 @@ component DetectedFolderRow inherits Rectangle {
                     overflow: elide;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
+
+                    TooltipArea {
+                        tooltip-text: root.item.status-text;
+                    }
                 }
             }
 
@@ -69,6 +78,10 @@ component DetectedFolderRow inherits Rectangle {
                 font-size: 12px;
                 color: Theme.text-secondary;
                 overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.item.path;
+                }
             }
         }
 
@@ -147,6 +160,10 @@ component WatchedPathRow inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
+
+            TooltipArea {
+                tooltip-text: root.path-text;
+            }
         }
 
         Button {
@@ -367,13 +384,25 @@ export component InstallerView inherits VerticalLayout {
     HorizontalLayout {
         alignment: space-between;
 
-        Text {
-            text: "Watched Paths (" + root.watch-paths.length + ")";
-            font-family: Theme.font-display;
-            font-size: 14px;
-            font-weight: 600;
-            color: Palette.foreground;
-            vertical-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: "Watched Paths (" + root.watch-paths.length + ")";
+                font-family: Theme.font-display;
+                font-size: 14px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Folders monitored for new or modified subfolders while an installer is running.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
         }
 
         Button {

@@ -1,5 +1,6 @@
 import { Button, CheckBox, ComboBox, LineEdit, Palette, Switch } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export struct WatchRootItem {
     id: int,
@@ -53,6 +54,10 @@ component WatchRootRow inherits Rectangle {
                 font-weight: 600;
                 color: Palette.foreground;
                 overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.item.path;
+                }
             }
 
             Text {
@@ -133,6 +138,10 @@ component SortRuleRow inherits Rectangle {
                     color: Palette.foreground;
                     overflow: elide;
                     vertical-alignment: center;
+
+                    TooltipArea {
+                        tooltip-text: root.item.name;
+                    }
                 }
 
                 Text {
@@ -150,6 +159,10 @@ component SortRuleRow inherits Rectangle {
                 font-size: 12px;
                 color: Theme.text-secondary;
                 overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: parent.text;
+                }
             }
 
             Text {
@@ -158,6 +171,10 @@ component SortRuleRow inherits Rectangle {
                 font-size: 12px;
                 color: Theme.text-secondary;
                 overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: parent.text;
+                }
             }
         }
 
@@ -240,12 +257,24 @@ export component WatchersView inherits VerticalLayout {
     }
 
     // Section 1: Watched Folders
-    Text {
-        text: "Watched Folders";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
+    VerticalLayout {
+        spacing: 2px;
+
+        Text {
+            text: "Watched Folders";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        Text {
+            text: "Monitor folders in the background (Active) or evaluate rules on demand (Manual).";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
     }
 
     Rectangle {
@@ -320,13 +349,25 @@ export component WatchersView inherits VerticalLayout {
         spacing: 12px;
         alignment: space-between;
 
-        Text {
-            text: "Auto-Sort Rules";
-            font-family: Theme.font-display;
-            font-size: 14px;
-            font-weight: 600;
-            color: Palette.foreground;
-            vertical-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: "Auto-Sort Rules";
+                font-family: Theme.font-display;
+                font-size: 14px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Rules run in priority order (lowest number first). Whitelisted paths are never moved.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
         }
 
         Button {
