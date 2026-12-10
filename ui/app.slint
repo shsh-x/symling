@@ -91,6 +91,7 @@ export component AppWindow inherits Window {
         Palette.color-scheme = index == 1 ? ColorScheme.light
             : index == 2 ? ColorScheme.dark
             : ColorScheme.unknown;
+        Theme.use-system-accent = (index == 0 && Theme.has-system-accent);
     }
 
     // Watchers state

@@ -60,6 +60,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_auto_start_watchers(auto_start_watchers);
     ui.set_settings_confirm_destructive_actions(confirm_destructive);
     ui.set_settings_theme_index(theme_index);
+    sync_system_accent(ui);
     ui.invoke_apply_theme(theme_index);
     ui.set_installer_target_base_dir(effective_target_base.clone().into());
     ui.set_watchers_new_rule_target_dir(format!("{effective_target_base}\\Sorted").into());
@@ -525,7 +526,20 @@ fn spawn_undo(ui: &AppWindow, db_path: &Path, tx_id: Option<i64>) {
     });
 }
 
+pub(crate) fn sync_system_accent(ui: &AppWindow) {
+    let theme = ui.global::<Theme>();
+    if let Some((r, g, b)) = crate::win11::get_system_accent_rgb() {
+        theme.set_system_accent(slint::Color::from_rgb_u8(r, g, b));
+        theme.set_has_system_accent(true);
+    } else {
+        theme.set_has_system_accent(false);
+    }
+    let idx = ui.get_settings_theme_index();
+    theme.set_use_system_accent(idx == 0 && theme.get_has_system_accent());
+}
+
 pub(crate) fn sync_dwm_theme(ui: &AppWindow) {
+    sync_system_accent(ui);
     let is_dark = ui.global::<Theme>().get_is_dark();
     ui.window().with_winit_window(|winit_win| {
         if let Ok(handle) = winit_win.window_handle() {

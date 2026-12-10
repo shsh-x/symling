@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DwmExtendFrameIntoClientArea, DwmIsCompositionEnabled, DwmSetWindowAttribute,
-    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DwmExtendFrameIntoClientArea, DwmGetColorizationColor, DwmIsCompositionEnabled,
+    DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -479,5 +480,20 @@ impl Drop for CbtHookGuard {
                 UnhookWindowsHookEx(hook);
             }
         }
+    }
+}
+
+/// Reads the current Windows DWM colorization/accent color as `(r, g, b)`.
+pub fn get_system_accent_rgb() -> Option<(u8, u8, u8)> {
+    let mut colorization: u32 = 0;
+    let mut opaque_blend: BOOL = 0;
+    let hr = unsafe { DwmGetColorizationColor(&mut colorization, &mut opaque_blend) };
+    if hr >= 0 {
+        let r = ((colorization >> 16) & 0xFF) as u8;
+        let g = ((colorization >> 8) & 0xFF) as u8;
+        let b = (colorization & 0xFF) as u8;
+        Some((r, g, b))
+    } else {
+        None
     }
 }

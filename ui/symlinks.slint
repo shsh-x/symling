@@ -82,17 +82,14 @@ component FolderRow inherits Rectangle {
                 border-radius: 6px;
                 background: Theme.is-dark ? #ffffff0d : #00000008;
 
-                Path {
-                    width: 16px;
-                    height: 16px;
+                Image {
+                    width: 20px;
+                    height: 20px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    fill: transparent;
-                    stroke: root.item.is-junction ? Theme.accent
-                        : root.item.is-locked ? (Theme.is-dark ? #ff99a4 : #c42b1c)
-                        : Theme.text-primary;
-                    stroke-width: 1.4px;
-                    commands: "M 1.5 3.5 L 6.5 3.5 L 8 5.5 L 14.5 5.5 L 14.5 13 L 1.5 13 Z";
+                    source: root.item.is-junction ? @image-url("assets/icons/folder_linked.svg")
+                        : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted.svg")
+                        : @image-url("assets/icons/folder.svg");
                 }
             }
 

@@ -1,5 +1,5 @@
 use super::confirm::ConfirmState;
-use super::core::sync_dwm_theme;
+use super::core::{sync_dwm_theme, sync_system_accent};
 use super::installer::set_installer_watch_paths_model;
 use crate::{AppWindow, InstallDetectedItem, SortRuleItem, SymlinkFolderItem, TxSummaryItem, WatchRootItem};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -17,6 +17,8 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.set_settings_default_target_dir("D:\\SymlingStore".into());
     ui.set_settings_db_path("C:\\Users\\Administrator\\AppData\\Local\\Symling\\symling.db".into());
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
+    sync_system_accent(ui);
+    ui.invoke_apply_theme(ui.get_settings_theme_index());
     ui.set_symlinks_status_banner(
         "Demo mode (--demo): showing extreme paths, 0 B, 150 GB, Locked, Junction, and Whitelisted states."
             .into(),

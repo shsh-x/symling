@@ -42,15 +42,13 @@ component DiskCard inherits Rectangle {
                     border-radius: 6px;
                     background: Theme.is-dark ? #ffffff0d : #00000008;
 
-                    Path {
+                    Image {
                         width: 18px;
                         height: 18px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        fill: transparent;
-                        stroke: Theme.accent;
-                        stroke-width: 1.5px;
-                        commands: "M 2 5 L 16 5 L 16 13 L 2 13 Z M 2 10 L 16 10 M 12.5 11.5 L 13.5 11.5";
+                        source: @image-url("assets/icons/nav_drives.svg");
+                        colorize: Theme.accent;
                     }
                 }
 
