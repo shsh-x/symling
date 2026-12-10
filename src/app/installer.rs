@@ -1,5 +1,5 @@
 use super::confirm::ConfirmState;
-use super::core::{format_bytes, refresh_overview};
+use super::core::format_bytes;
 use crate::db::Db;
 use crate::engine;
 use crate::fs;
@@ -417,9 +417,6 @@ fn spawn_installer_move_and_link(ui: &AppWindow, db_path: &Path, src: PathBuf, d
                         format!("Moved & linked (tx #{tx_id}): {} -> {}", src.display(), dst.display())
                             .into(),
                     );
-                    if let Ok(db) = Db::open(&db_thread) {
-                        refresh_overview(&ui, &db);
-                    }
                 }
                 Err(err) => {
                     ui.set_installer_status_message(format!("Move & Link failed: {err}").into());
@@ -497,8 +494,8 @@ fn mark_installer_row_whitelisted(
             item
         })
         .collect();
+    let _ = db;
     ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
     ui.set_installer_status_message(format!("Whitelisted: {path_str}").into());
-    refresh_overview(ui, db);
 }
 

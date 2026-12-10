@@ -1,0 +1,318 @@
+import { Button, CheckBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
+
+component SubfolderRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 32px;
+    border-radius: Theme.radius-control;
+    background: root.selected ? (Theme.is-dark ? #ffffff18 : #00000010)
+        : touch.pressed ? Theme.subtle-pressed
+        : touch.has-hover ? Theme.subtle-hover
+        : transparent;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    if root.selected: Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        Image {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("assets/icons/folder.svg");
+        }
+
+        Text {
+            text: root.label;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 400;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component MoveDialog inherits Rectangle {
+    in-out property <bool> is-open: false;
+    in-out property <string> src-path: "";
+    in-out property <string> src-name: "";
+    in-out property <string> store-root: "";
+    in-out property <[string]> subfolders: [];
+    in-out property <string> selected-subfolder: "";
+    in-out property <bool> rename-enabled: false;
+    in-out property <string> custom-name: "";
+    in-out property <bool> creating-folder: false;
+    in-out property <string> new-folder-name: "";
+    in-out property <string> error-message: "";
+
+    callback create-subfolder-requested(string);
+    callback confirm-move-requested(string, string, string);
+    callback cancel-clicked();
+
+    private property <string> effective-name: root.rename-enabled ? root.custom-name : root.src-name;
+    private property <string> effective-base: root.selected-subfolder == ""
+        ? root.store-root
+        : root.store-root + "\\" + root.selected-subfolder;
+
+    visible: root.is-open;
+    width: 100%;
+    height: 100%;
+    background: Theme.overlay-dim;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.cancel-clicked(); }
+    }
+
+    Rectangle {
+        width: min(520px, max(340px, root.width - 48px));
+        height: dialog-layout.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.content-bg;
+        border-color: Theme.window-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        dialog-layout := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+
+            Text {
+                text: "Move & Link Folder";
+                font-family: Theme.font-display;
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.text-primary;
+            }
+
+            // Source & Store Root info
+            Rectangle {
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: Theme.radius-control;
+
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+
+                    Text {
+                        text: "Source: " + root.src-path;
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+
+                        TooltipArea { tooltip-text: root.src-path; }
+                    }
+
+                    Text {
+                        text: "Storage Root: " + (root.store-root != "" ? root.store-root : "(Not configured in Settings)");
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: root.store-root != "" ? Palette.foreground : #c42b1c;
+                        overflow: elide;
+
+                        TooltipArea { tooltip-text: root.store-root; }
+                    }
+                }
+            }
+
+            // Destination subfolder picker + inline "+ New folder"
+            HorizontalLayout {
+                alignment: space-between;
+
+                Text {
+                    text: "Destination Subfolder";
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+
+                if !root.creating-folder: Button {
+                    text: "+ New folder";
+                    enabled: root.store-root != "";
+                    clicked => {
+                        root.new-folder-name = "";
+                        root.error-message = "";
+                        root.creating-folder = true;
+                    }
+                }
+            }
+
+            if root.creating-folder: HorizontalLayout {
+                spacing: 8px;
+
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text <=> root.new-folder-name;
+                    placeholder-text: "New subfolder name...";
+                }
+
+                Button {
+                    text: "Create";
+                    primary: true;
+                    enabled: root.new-folder-name != "";
+                    clicked => {
+                        root.create-subfolder-requested(root.new-folder-name);
+                    }
+                }
+
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        root.creating-folder = false;
+                        root.new-folder-name = "";
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 164px;
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: Theme.radius-control;
+                clip: true;
+
+                ScrollView {
+                    VerticalLayout {
+                        padding: 4px;
+                        spacing: 2px;
+                        alignment: start;
+
+                        SubfolderRow {
+                            label: "(Store Root)";
+                            selected: root.selected-subfolder == "";
+                            clicked => { root.selected-subfolder = ""; }
+                        }
+
+                        for sub in root.subfolders: SubfolderRow {
+                            label: sub;
+                            selected: root.selected-subfolder == sub;
+                            clicked => { root.selected-subfolder = sub; }
+                        }
+                    }
+                }
+            }
+
+            // Optional rename target folder
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                CheckBox {
+                    text: "Rename target folder";
+                    checked <=> root.rename-enabled;
+                    toggled => {
+                        if (root.rename-enabled && root.custom-name == "") {
+                            root.custom-name = root.src-name;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 20px;
+                    border-radius: 4px;
+                    background: Theme.is-dark ? #fce1001f : #9d5d0014;
+                    border-color: Theme.is-dark ? #fce10044 : #9d5d0044;
+                    border-width: 1px;
+
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+
+                        Text {
+                            text: "⚠";
+                            font-size: 11px;
+                            color: Theme.is-dark ? #fce100 : #9d5d00;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TooltipArea {
+                        tooltip-text: "Careful: renaming the physical folder can make it harder to recognize later";
+                    }
+                }
+            }
+
+            if root.rename-enabled: LineEdit {
+                text <=> root.custom-name;
+                placeholder-text: "Target folder name...";
+            }
+
+            // Destination preview
+            Text {
+                text: "Target: " + root.effective-base + "\\" + root.effective-name;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+
+                TooltipArea {
+                    tooltip-text: root.effective-base + "\\" + root.effective-name;
+                }
+            }
+
+            if root.error-message != "": Text {
+                text: root.error-message;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.is-dark ? #ff99a4 : #c42b1c;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 8px;
+                alignment: end;
+
+                Button {
+                    text: "Move & Link";
+                    primary: true;
+                    enabled: root.store-root != "" && root.effective-name != "";
+                    clicked => {
+                        root.confirm-move-requested(root.src-path, root.effective-base, root.effective-name);
+                    }
+                }
+
+                Button {
+                    text: "Cancel";
+                    clicked => { root.cancel-clicked(); }
+                }
+            }
+        }
+    }
+}

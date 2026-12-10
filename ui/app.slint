@@ -1,17 +1,18 @@
-import { Palette, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { NavBar } from "navbar.slint";
 import { DiskInfo, DisksView } from "disks.slint";
-import { OverviewView, TxSummaryItem } from "overview.slint";
-import { SymlinkFolderItem, SymlinksView } from "symlinks.slint";
+import { SymlinkFolderItem, SymlinkRootItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 import { InstallDetectedItem, InstallerView } from "installer.slint";
 import { TooltipOverlay } from "tooltip.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
+import { ContextMenu } from "context_menu.slint";
+import { MoveDialog } from "move_dialog.slint";
 
-export { Theme, DiskInfo, SymlinkFolderItem, TxSummaryItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
+export { Theme, DiskInfo, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallDetectedItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -61,22 +62,39 @@ export component AppWindow inherits Window {
     in-out property <bool> titlebar-close-pressed: false;
     in-out property <[DiskInfo]> disks: [];
 
-    // Overview state
-    in-out property <int> overview-moved-count: 0;
-    in-out property <string> overview-moved-size-text: "";
-    in-out property <int> overview-whitelisted-count: 0;
-    in-out property <bool> overview-can-undo: false;
-    in-out property <bool> overview-is-demo: false;
-    in-out property <string> overview-status-message: "";
-    in-out property <[TxSummaryItem]> overview-recent-txs: [];
-
     // Symlinks state
-    in-out property <string> symlinks-selected-preset: "roaming";
-    in-out property <string> symlinks-root-path: "";
-    in-out property <string> symlinks-target-base-dir: "";
     in-out property <bool> symlinks-is-busy: false;
+    in-out property <bool> symlinks-is-demo: false;
     in-out property <string> symlinks-status-banner: "";
+    in-out property <bool> symlinks-show-linked: true;
+    in-out property <bool> symlinks-show-whitelisted: true;
+    in-out property <bool> symlinks-view-flyout-open: false;
+    in-out property <[SymlinkRootItem]> symlinks-roots: [];
     in-out property <[SymlinkFolderItem]> symlinks-folders: [];
+    in-out property <[SymlinkFolderItem]> symlinks-custom-links: [];
+
+    // ContextMenu state
+    in-out property <bool> context-menu-open: false;
+    in-out property <length> context-menu-x: 0px;
+    in-out property <length> context-menu-y: 0px;
+    in-out property <string> context-menu-path: "";
+    in-out property <bool> context-menu-is-linked: false;
+    in-out property <bool> context-menu-is-whitelisted: false;
+    in-out property <bool> context-menu-is-locked: false;
+
+    // MoveDialog state
+    in-out property <bool> move-dialog-open: false;
+    in-out property <string> move-dialog-src-path: "";
+    in-out property <string> move-dialog-src-name: "";
+    in-out property <string> move-dialog-store-root: "";
+    in-out property <[string]> move-dialog-subfolders: [];
+    in-out property <string> move-dialog-selected-subfolder: "";
+    in-out property <bool> move-dialog-rename-enabled: false;
+    in-out property <string> move-dialog-custom-name: "";
+    in-out property <bool> move-dialog-creating-folder: false;
+    in-out property <string> move-dialog-new-folder-name: "";
+    in-out property <string> move-dialog-error: "";
+    in-out property <bool> move-dialog-is-custom-link: false;
 
     // Settings state
     in-out property <string> settings-default-target-dir: "";
@@ -136,12 +154,14 @@ export component AppWindow inherits Window {
     callback request-minimize();
     callback request-toggle-maximize();
     callback request-close();
-    callback undo-last-requested();
-    callback undo-tx(int);
-    callback select-symlink-preset(string);
-    callback scan-symlinks-requested(string);
-    callback move-and-link-requested(string, string);
+    callback toggle-symlink-root-expanded(int);
+    callback rescan-symlink-root-requested(string);
+    callback open-move-dialog-requested(string, bool);
+    callback move-dialog-create-subfolder(string);
+    callback move-and-link-confirmed(string, string, string, bool);
     callback toggle-whitelist-requested(string, bool);
+    callback reveal-in-explorer-requested(string);
+    callback add-custom-link-requested();
     callback save-default-target-dir(string);
     callback toggle-auto-start-watchers(bool);
     callback toggle-confirm-destructive-actions(bool);
@@ -208,12 +228,19 @@ export component AppWindow inherits Window {
 
                 VerticalLayout {
                     PageHeader {
-                        title: nav.active-index == 0 ? "Overview"
+                        title: nav.active-index == 0 ? "Symlinks"
                             : nav.active-index == 1 ? "Watchers"
                             : nav.active-index == 2 ? "Install & Watch"
-                            : nav.active-index == 3 ? "Symlinks"
-                            : nav.active-index == 4 ? "Disks"
+                            : nav.active-index == 3 ? "Disks"
                             : "Settings";
+
+                        if nav.active-index == 0: Button {
+                            text: "View";
+                            icon: @image-url("assets/icons/view.svg");
+                            clicked => {
+                                root.symlinks-view-flyout-open = !root.symlinks-view-flyout-open;
+                            }
+                        }
                     }
 
                     ScrollView {
@@ -224,18 +251,27 @@ export component AppWindow inherits Window {
                             spacing: 16px;
                             alignment: start;
 
-                            if nav.active-index == 0: OverviewView {
-                                moved-count: root.overview-moved-count;
-                                moved-size-text: root.overview-moved-size-text;
-                                whitelisted-count: root.overview-whitelisted-count;
-                                can-undo: root.overview-can-undo;
+                            if nav.active-index == 0: SymlinksView {
                                 is-busy: root.symlinks-is-busy;
-                                is-demo: root.overview-is-demo;
-                                status-message: root.overview-status-message;
-                                recent-txs: root.overview-recent-txs;
-                                undo-last-requested => { root.undo-last-requested(); }
-                                undo-tx(tx_id) => { root.undo-tx(tx_id); }
-                                open-symlinks-requested => { nav.active-index = 3; }
+                                is-demo: root.symlinks-is-demo;
+                                status-banner <=> root.symlinks-status-banner;
+                                show-linked: root.symlinks-show-linked;
+                                show-whitelisted: root.symlinks-show-whitelisted;
+                                roots: root.symlinks-roots;
+                                folders: root.symlinks-folders;
+                                custom-links: root.symlinks-custom-links;
+                                toggle-root-expanded(id) => { root.toggle-symlink-root-expanded(id); }
+                                rescan-root-requested(path) => { root.rescan-symlink-root-requested(path); }
+                                open-folder-context-menu(item, ax, ay) => {
+                                    root.context-menu-path = item.path;
+                                    root.context-menu-is-linked = item.is-linked;
+                                    root.context-menu-is-whitelisted = item.is-whitelisted;
+                                    root.context-menu-is-locked = item.is-locked;
+                                    root.context-menu-x = ax;
+                                    root.context-menu-y = ay;
+                                    root.context-menu-open = true;
+                                }
+                                add-custom-link-requested => { root.add-custom-link-requested(); }
                             }
 
                             if nav.active-index == 1: WatchersView {
@@ -287,24 +323,11 @@ export component AppWindow inherits Window {
                                 reset-defaults-requested => { root.installer-reset-defaults-requested(); }
                             }
 
-                            if nav.active-index == 3: SymlinksView {
-                                selected-preset <=> root.symlinks-selected-preset;
-                                root-path <=> root.symlinks-root-path;
-                                target-base-dir <=> root.symlinks-target-base-dir;
-                                is-busy: root.symlinks-is-busy;
-                                status-banner <=> root.symlinks-status-banner;
-                                folders: root.symlinks-folders;
-                                select-preset(preset) => { root.select-symlink-preset(preset); }
-                                scan-requested(path) => { root.scan-symlinks-requested(path); }
-                                move-and-link-requested(src, dst-base) => { root.move-and-link-requested(src, dst-base); }
-                                toggle-whitelist-requested(path, currently-wl) => { root.toggle-whitelist-requested(path, currently-wl); }
-                            }
-
-                            if nav.active-index == 4: DisksView {
+                            if nav.active-index == 3: DisksView {
                                 disks: root.disks;
                             }
 
-                            if nav.active-index == 5: SettingsView {
+                            if nav.active-index == 4: SettingsView {
                                 default-target-dir <=> root.settings-default-target-dir;
                                 auto-start-watchers <=> root.settings-auto-start-watchers;
                                 confirm-destructive-actions <=> root.settings-confirm-destructive-actions;
@@ -326,6 +349,89 @@ export component AppWindow inherits Window {
             }
         }
     }
+    }
+
+    // View flyout overlay (Symlinks PageHeader)
+    if root.symlinks-view-flyout-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.symlinks-view-flyout-open = false; }
+        }
+
+        Rectangle {
+            width: 200px;
+            height: flyout-layout.preferred-height;
+            x: root.width - self.width - 24px;
+            y: 86px;
+            background: Theme.flyout-bg;
+            border-color: Theme.flyout-border;
+            border-width: 1px;
+            border-radius: 6px;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.is-dark ? #00000080 : #00000028;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            flyout-layout := VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+
+                CheckBox {
+                    text: "Show Linked";
+                    checked <=> root.symlinks-show-linked;
+                }
+
+                CheckBox {
+                    text: "Show Whitelisted";
+                    checked <=> root.symlinks-show-whitelisted;
+                }
+            }
+        }
+    }
+
+    ContextMenu {
+        is-open: root.context-menu-open;
+        anchor-x: root.context-menu-x;
+        anchor-y: root.context-menu-y;
+        window-width: root.width;
+        window-height: root.height;
+        folder-path: root.context-menu-path;
+        is-linked: root.context-menu-is-linked;
+        is-whitelisted: root.context-menu-is-whitelisted;
+        is-locked: root.context-menu-is-locked;
+        is-busy: root.symlinks-is-busy;
+        move-and-link-clicked(path) => { root.open-move-dialog-requested(path, false); }
+        whitelist-clicked(path, currently-wl) => { root.toggle-whitelist-requested(path, currently-wl); }
+        reveal-in-explorer-clicked(path) => { root.reveal-in-explorer-requested(path); }
+        dismissed => { root.context-menu-open = false; }
+    }
+
+    MoveDialog {
+        is-open <=> root.move-dialog-open;
+        src-path <=> root.move-dialog-src-path;
+        src-name <=> root.move-dialog-src-name;
+        store-root <=> root.move-dialog-store-root;
+        subfolders <=> root.move-dialog-subfolders;
+        selected-subfolder <=> root.move-dialog-selected-subfolder;
+        rename-enabled <=> root.move-dialog-rename-enabled;
+        custom-name <=> root.move-dialog-custom-name;
+        creating-folder <=> root.move-dialog-creating-folder;
+        new-folder-name <=> root.move-dialog-new-folder-name;
+        error-message <=> root.move-dialog-error;
+        create-subfolder-requested(name) => { root.move-dialog-create-subfolder(name); }
+        confirm-move-requested(src, base, name) => {
+            root.move-and-link-confirmed(src, base, name, root.move-dialog-is-custom-link);
+        }
+        cancel-clicked => { root.move-dialog-open = false; }
     }
 
     ConfirmDialog {

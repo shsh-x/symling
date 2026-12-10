@@ -83,3 +83,12 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- 8. Standalone custom links outside watched roots
+CREATE TABLE IF NOT EXISTS custom_redirects (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_path_id INTEGER NOT NULL REFERENCES paths(id) ON DELETE CASCADE,
+    dst_path    TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    UNIQUE(src_path_id)
+);

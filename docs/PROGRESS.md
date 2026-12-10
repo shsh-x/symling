@@ -88,7 +88,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Whitelist button on an already-linked folder offers "Restore folder back & add to whitelist"
 - [x] **4.4a Icons (`ui/assets/icons/`) & WinUI 3 Theme System**
   - Unify all UI icons into `ui/assets/icons/*.svg`, expand `ui/theme.slint` WinUI 3 surface/layer/radius tokens, and support Windows system accent color in `Auto` theme mode
-- [ ] **4.4b Unified `Symlinks` (Overview + Symlinks) + `MoveDialog` + `ContextMenu` + `Custom Links`**
+- [x] **4.4b Unified `Symlinks` (Overview + Symlinks) + `MoveDialog` + `ContextMenu` + `Custom Links`**
   - Replace `Overview` + `Symlinks` with unified `Symlinks` folder tree, `View` header filter (`Show Linked` / `Show Whitelisted`), `ContextMenu` (RMB + `...`), `MoveDialog` (pick/create subfolder in store + optional rename), physical-path tooltip, and `Custom Links` section
 - [ ] **4.4c `Watchers` & `Installer` Redesign**
   - `Watchers`: `Scan` and `Add folder` in `PageHeader` (native picker), compact cards (left switch, path, `Auto` checkbox, trash icon), and modal `SortRulesDialog` with `↑`/`↓` card reordering

@@ -115,6 +115,15 @@ pub struct OpRecord {
     pub state: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomRedirect {
+    pub id: i64,
+    pub src_path_id: i64,
+    pub src_path: String,
+    pub dst_path: String,
+    pub created_at: i64,
+}
+
 pub struct Db {
     conn: Connection,
 }
@@ -525,6 +534,56 @@ impl Db {
              ORDER BY root_id ASC, priority ASC, id ASC",
         )?;
         let rows = stmt.query_map([], map_sort_rule)?;
+        rows.collect()
+    }
+
+    /// Adds or updates a standalone custom link in `custom_redirects`, returning its `id`.
+    pub fn add_custom_redirect(&self, src_path: &str, dst_path: &str) -> Result<i64> {
+        let src_path_id = self.intern_path(src_path)?;
+        let normalized_dst = normalize_path(dst_path);
+        let now = now_unix();
+        self.conn.execute(
+            "INSERT INTO custom_redirects (src_path_id, dst_path, created_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(src_path_id) DO UPDATE SET
+                 dst_path = excluded.dst_path",
+            params![src_path_id, normalized_dst, now],
+        )?;
+        self.conn.query_row(
+            "SELECT id FROM custom_redirects WHERE src_path_id = ?1",
+            params![src_path_id],
+            |row| row.get(0),
+        )
+    }
+
+    /// Removes a standalone custom link by `src_path`. Returns `true` if deleted.
+    pub fn remove_custom_redirect(&self, src_path: &str) -> Result<bool> {
+        let normalized = normalize_path(src_path);
+        let deleted = self.conn.execute(
+            "DELETE FROM custom_redirects
+             WHERE src_path_id = (SELECT id FROM paths WHERE path = ?1)",
+            params![normalized],
+        )?;
+        Ok(deleted > 0)
+    }
+
+    /// Lists all standalone custom links ordered by source path.
+    pub fn list_custom_redirects(&self) -> Result<Vec<CustomRedirect>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT cr.id, cr.src_path_id, p.path, cr.dst_path, cr.created_at
+             FROM custom_redirects cr
+             JOIN paths p ON p.id = cr.src_path_id
+             ORDER BY p.path ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(CustomRedirect {
+                id: row.get(0)?,
+                src_path_id: row.get(1)?,
+                src_path: row.get(2)?,
+                dst_path: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })?;
         rows.collect()
     }
 }

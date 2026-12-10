@@ -1,0 +1,129 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 32px;
+    border-radius: Theme.radius-control;
+    background: !root.enabled ? transparent
+        : touch.pressed ? Theme.subtle-pressed
+        : touch.has-hover ? Theme.subtle-hover
+        : transparent;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+
+        Text {
+            text: root.label;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            color: root.enabled ? Palette.foreground : Theme.text-tertiary;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ContextMenu inherits Rectangle {
+    in property <bool> is-open: false;
+    in property <length> anchor-x: 0px;
+    in property <length> anchor-y: 0px;
+    in property <length> window-width: 1100px;
+    in property <length> window-height: 700px;
+
+    in property <string> folder-path: "";
+    in property <bool> is-linked: false;
+    in property <bool> is-whitelisted: false;
+    in property <bool> is-locked: false;
+    in property <bool> is-busy: false;
+
+    callback move-and-link-clicked(string);
+    callback whitelist-clicked(string, bool);
+    callback reveal-in-explorer-clicked(string);
+    callback dismissed();
+
+    visible: root.is-open;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    // Dismiss on any outside click (left or right)
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.dismissed();
+            }
+        }
+    }
+
+    menu := Rectangle {
+        width: 210px;
+        height: menu-layout.preferred-height;
+        x: clamp(root.anchor-x, 12px, max(12px, root.window-width - self.width - 12px));
+        y: (root.anchor-y + self.height <= root.window-height - 12px)
+            ? max(12px, root.anchor-y)
+            : max(12px, root.anchor-y - self.height);
+        background: Theme.flyout-bg;
+        border-color: Theme.flyout-border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: Theme.is-dark ? #00000080 : #00000028;
+
+        // Swallow pointer clicks inside the menu surface
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        menu-layout := VerticalLayout {
+            padding: 4px;
+            spacing: 2px;
+
+            MenuRow {
+                label: "Move & Link...";
+                enabled: !root.is-busy && !root.is-whitelisted && !root.is-linked && !root.is-locked;
+                clicked => {
+                    root.dismissed();
+                    root.move-and-link-clicked(root.folder-path);
+                }
+            }
+
+            MenuRow {
+                label: root.is-whitelisted ? "Unwhitelist"
+                    : root.is-linked ? "Restore & Whitelist"
+                    : "Whitelist";
+                enabled: !root.is-busy;
+                clicked => {
+                    root.dismissed();
+                    root.whitelist-clicked(root.folder-path, root.is-whitelisted);
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.content-border;
+            }
+
+            MenuRow {
+                label: "Reveal in Explorer";
+                enabled: root.folder-path != "";
+                clicked => {
+                    root.dismissed();
+                    root.reveal-in-explorer-clicked(root.folder-path);
+                }
+            }
+        }
+    }
+}

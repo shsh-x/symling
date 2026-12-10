@@ -1,5 +1,5 @@
 use super::confirm::ConfirmState;
-use super::core::refresh_overview;
+use super::core::refresh_symlinks_roots;
 use crate::db::{action_kind, match_kind, watch_mode, Db};
 use crate::engine;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
@@ -292,7 +292,7 @@ pub(crate) fn bind_watcher_callbacks(
                     }
                 }
                 if let Ok(db) = Db::open(&db_thread) {
-                    refresh_overview(&ui, &db);
+                    refresh_symlinks_roots(&ui, &db);
                 }
             });
         });
@@ -300,6 +300,7 @@ pub(crate) fn bind_watcher_callbacks(
 }
 
 pub(crate) fn refresh_watchers(ui: &AppWindow, db: &Db) {
+    refresh_symlinks_roots(ui, db);
     let roots = db.list_watch_roots().unwrap_or_default();
     let mut root_path_by_id = HashMap::with_capacity(roots.len());
     let mut root_labels = Vec::with_capacity(roots.len());
@@ -405,7 +406,7 @@ pub(crate) fn sync_watcher(
                 let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                     ui.set_watchers_status_message(msg.into());
                     if let Ok(db) = Db::open(&db_ui) {
-                        refresh_overview(&ui, &db);
+                        refresh_symlinks_roots(&ui, &db);
                     }
                 });
             }

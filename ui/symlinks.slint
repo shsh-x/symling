@@ -1,15 +1,27 @@
-import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
+export struct SymlinkRootItem {
+    id: int,
+    path: string,
+    expanded: bool,
+    is-scanning: bool,
+    folder-count: int,
+    linked-count: int,
+    whitelisted-count: int,
+}
+
 export struct SymlinkFolderItem {
+    root-path: string,
     name: string,
     path: string,
+    target-path: string,
     size-text: string,
     file-count-text: string,
-    status-kind: string,   // "normal" | "junction" | "whitelisted" | "locked"
-    status-text: string,
-    is-junction: bool,
+    status-kind: string,   // "normal" | "linked" | "whitelisted" | "locked"
+    status-text: string,   // "Normal" | "Linked" | "Whitelisted" | "Locked: ..."
+    is-linked: bool,
     is-whitelisted: bool,
     is-locked: bool,
 }
@@ -19,13 +31,13 @@ component StatusBadge inherits Rectangle {
     in property <string> text;
 
     height: 22px;
-    border-radius: 4px;
+    border-radius: Theme.radius-control;
     border-width: 1px;
-    border-color: kind == "junction" ? (Theme.is-dark ? #60cdff44 : #005fb844)
+    border-color: kind == "linked" ? (Theme.is-dark ? #60cdff44 : #005fb844)
         : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
         : kind == "locked" ? (Theme.is-dark ? #ff99a444 : #c42b1c44)
         : Theme.content-border;
-    background: kind == "junction" ? (Theme.is-dark ? #60cdff1f : #005fb814)
+    background: kind == "linked" ? (Theme.is-dark ? #60cdff1f : #005fb814)
         : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
         : kind == "locked" ? (Theme.is-dark ? #ff99a41f : #c42b1c14)
         : (Theme.is-dark ? #ffffff0d : #00000008);
@@ -39,16 +51,12 @@ component StatusBadge inherits Rectangle {
             font-family: Theme.font-text;
             font-size: 11px;
             font-weight: 600;
-            color: kind == "junction" ? Theme.accent
+            color: kind == "linked" ? Theme.accent
                 : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
                 : kind == "locked" ? (Theme.is-dark ? #ff99a4 : #c42b1c)
                 : Theme.text-secondary;
             vertical-alignment: center;
             overflow: elide;
-
-            TooltipArea {
-                tooltip-text: root.text;
-            }
         }
     }
 }
@@ -56,38 +64,52 @@ component StatusBadge inherits Rectangle {
 component FolderRow inherits Rectangle {
     in property <SymlinkFolderItem> item;
     in property <bool> busy: false;
-    callback move-and-link();
-    callback toggle-whitelist();
+    callback open-context-menu(length, length);
 
-    background: Palette.alternate-background;
+    height: 54px;
+    background: row-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
     border-color: Theme.content-border;
     border-width: 1px;
     border-radius: 6px;
 
+    animate background { duration: 100ms; }
+
+    row-touch := TooltipArea {
+        width: 100%;
+        height: 100%;
+        tooltip-text: root.item.is-linked && root.item.target-path != ""
+            ? ("↳ " + root.item.target-path)
+            : (root.item.is-locked ? root.item.status-text : "");
+        right-clicked(ax, ay) => {
+            root.open-context-menu(ax, ay);
+        }
+    }
+
     HorizontalLayout {
-        padding: 14px;
+        padding-left: 12px;
+        padding-right: 10px;
         spacing: 12px;
         alignment: space-between;
 
-        // Left: Folder icon + name + status badge + full path
+        // Left: Folder-state icon + name + badge
         HorizontalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
-            spacing: 12px;
+            spacing: 10px;
 
             Rectangle {
-                width: 34px;
-                height: 34px;
+                width: 30px;
+                height: 30px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 6px;
                 background: Theme.is-dark ? #ffffff0d : #00000008;
 
                 Image {
-                    width: 20px;
-                    height: 20px;
+                    width: 18px;
+                    height: 18px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    source: root.item.is-junction ? @image-url("assets/icons/folder_linked.svg")
+                    source: root.item.is-linked ? @image-url("assets/icons/folder_linked.svg")
                         : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted.svg")
                         : @image-url("assets/icons/folder.svg");
                 }
@@ -97,7 +119,7 @@ component FolderRow inherits Rectangle {
                 horizontal-stretch: 1;
                 min-width: 0px;
                 alignment: center;
-                spacing: 4px;
+                spacing: 2px;
 
                 HorizontalLayout {
                     spacing: 8px;
@@ -106,54 +128,45 @@ component FolderRow inherits Rectangle {
                     Text {
                         text: root.item.name;
                         font-family: Theme.font-text;
-                        font-size: 13.5px;
+                        font-size: 13px;
                         font-weight: 600;
-                        color: Palette.foreground;
+                        color: root.item.is-whitelisted ? Theme.text-secondary : Palette.foreground;
                         vertical-alignment: center;
                         overflow: elide;
-                        horizontal-stretch: 0;
-
-                        TooltipArea {
-                            tooltip-text: root.item.name;
-                        }
                     }
 
                     StatusBadge {
                         kind: root.item.status-kind;
                         text: root.item.status-text;
-                        max-width: 280px;
+                        max-width: 240px;
                     }
                 }
 
                 Text {
                     text: root.item.path;
                     font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
+                    font-size: 11.5px;
+                    color: Theme.text-tertiary;
                     overflow: elide;
-
-                    TooltipArea {
-                        tooltip-text: root.item.path;
-                    }
                 }
             }
         }
 
-        // Right: Size stats + Action buttons
+        // Right: Size stats + More (...) button
         HorizontalLayout {
             horizontal-stretch: 0;
             spacing: 10px;
             alignment: end;
 
             VerticalLayout {
-                min-width: 74px;
+                min-width: 72px;
                 alignment: center;
                 spacing: 1px;
 
                 Text {
                     text: root.item.size-text;
                     font-family: Theme.font-text;
-                    font-size: 13px;
+                    font-size: 12.5px;
                     font-weight: 600;
                     color: Palette.foreground;
                     horizontal-alignment: right;
@@ -168,134 +181,161 @@ component FolderRow inherits Rectangle {
                 }
             }
 
-            Button {
-                text: "Move & Link";
-                primary: true;
-                enabled: !root.busy && !root.item.is-junction && !root.item.is-whitelisted && !root.item.is-locked;
-                clicked => { root.move-and-link(); }
+            more-btn := Rectangle {
+                width: 30px;
+                height: 30px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-control;
+                background: more-touch.pressed ? Theme.subtle-pressed
+                    : more-touch.has-hover ? Theme.subtle-hover
+                    : transparent;
+
+                more-touch := TouchArea {
+                    clicked => {
+                        root.open-context-menu(
+                            more-btn.absolute-position.x - 170px,
+                            more-btn.absolute-position.y + more-btn.height + 4px
+                        );
+                    }
+                }
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("assets/icons/more_horizontal.svg");
+                    colorize: Theme.text-primary;
+                }
+            }
+        }
+    }
+}
+
+component RootRow inherits Rectangle {
+    in property <SymlinkRootItem> root-item;
+    in property <bool> busy: false;
+    callback toggle-expand();
+    callback rescan-root();
+
+    height: 46px;
+    background: root-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    animate background { duration: 100ms; }
+
+    root-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.toggle-expand(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 10px;
+
+            Image {
+                width: 14px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                source: root.root-item.expanded
+                    ? @image-url("assets/icons/chevron_down.svg")
+                    : @image-url("assets/icons/chevron_right.svg");
+                colorize: Theme.text-secondary;
+            }
+
+            Image {
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/folder.svg");
+            }
+
+            Text {
+                text: root.root-item.path;
+                font-family: Theme.font-text;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+
+                TooltipArea { tooltip-text: root.root-item.path; }
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 10px;
+            alignment: end;
+
+            Text {
+                text: root.root-item.is-scanning ? "Scanning..."
+                    : (root.root-item.folder-count + " folders · " + root.root-item.linked-count + " Linked");
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
             }
 
             Button {
-                text: root.item.is-whitelisted ? "Unwhitelist" : "Whitelist";
-                enabled: !root.busy;
-                clicked => { root.toggle-whitelist(); }
+                text: "Scan";
+                enabled: !root.busy && !root.root-item.is-scanning;
+                clicked => { root.rescan-root(); }
             }
         }
     }
 }
 
 export component SymlinksView inherits VerticalLayout {
-    in-out property <string> selected-preset: "roaming";
-    in-out property <string> root-path: "";
-    in-out property <string> target-base-dir: "";
-    in-out property <bool> is-busy: false;
+    in property <bool> is-busy: false;
+    in property <bool> is-demo: false;
     in-out property <string> status-banner: "";
+    in property <bool> show-linked: true;
+    in property <bool> show-whitelisted: true;
+    in property <[SymlinkRootItem]> roots: [];
     in property <[SymlinkFolderItem]> folders: [];
+    in property <[SymlinkFolderItem]> custom-links: [];
 
-    callback select-preset(string);
-    callback scan-requested(string);
-    callback move-and-link-requested(string, string);
-    callback toggle-whitelist-requested(string, bool);
+    callback toggle-root-expanded(int);
+    callback rescan-root-requested(string);
+    callback open-folder-context-menu(SymlinkFolderItem, length, length);
+    callback add-custom-link-requested();
 
     spacing: 14px;
     alignment: start;
 
-    // Scan & target configuration card
-    Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
+    if root.is-demo: Rectangle {
+        background: Theme.is-dark ? #60cdff18 : #005fb812;
+        border-color: Theme.accent;
         border-width: 1px;
         border-radius: 6px;
 
-        VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
 
             Text {
-                text: "Scan a source folder (such as AppData\\Roaming), then Move & Link safe folders to your target store or Whitelist protected ones.";
+                text: "Demo mode active (--demo): displaying synthetic folder tree and Custom Links. Real AppData and SQLite DB are untouched.";
                 font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
+                font-size: 12.5px;
+                color: Palette.foreground;
                 wrap: word-wrap;
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-
-                Text {
-                    text: "Source Root";
-                    font-family: Theme.font-text;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    vertical-alignment: center;
-                    min-width: 96px;
-                }
-
-                Button {
-                    text: "AppData\\Roaming";
-                    primary: root.selected-preset == "roaming";
-                    enabled: !root.is-busy;
-                    clicked => {
-                        root.selected-preset = "roaming";
-                        root.select-preset("roaming");
-                    }
-                }
-
-                Button {
-                    text: "AppData\\Local";
-                    primary: root.selected-preset == "local";
-                    enabled: !root.is-busy;
-                    clicked => {
-                        root.selected-preset = "local";
-                        root.select-preset("local");
-                    }
-                }
-
-                LineEdit {
-                    horizontal-stretch: 1;
-                    min-width: 180px;
-                    text <=> root.root-path;
-                    placeholder-text: "Select or enter folder path to scan...";
-                    enabled: !root.is-busy;
-                    edited => { root.selected-preset = "custom"; }
-                }
-
-                Button {
-                    text: root.is-busy ? "Scanning..." : "Scan";
-                    primary: true;
-                    enabled: !root.is-busy && root.root-path != "";
-                    clicked => { root.scan-requested(root.root-path); }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-
-                Text {
-                    text: "Target Store";
-                    font-family: Theme.font-text;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    vertical-alignment: center;
-                    min-width: 96px;
-                }
-
-                LineEdit {
-                    horizontal-stretch: 1;
-                    min-width: 220px;
-                    text <=> root.target-base-dir;
-                    placeholder-text: "Destination base folder (e.g. D:\\SymlingStore)";
-                    enabled: !root.is-busy;
-                }
             }
         }
     }
 
-    // Optional status / error banner
     if root.status-banner != "": Rectangle {
         background: Palette.alternate-background;
         border-color: Theme.accent;
@@ -318,8 +358,8 @@ export component SymlinksView inherits VerticalLayout {
         }
     }
 
-    // Empty state
-    if root.folders.length == 0: Rectangle {
+    // Empty state for watched roots
+    if root.roots.length == 0: Rectangle {
         background: Palette.alternate-background;
         border-color: Theme.content-border;
         border-width: 1px;
@@ -330,7 +370,7 @@ export component SymlinksView inherits VerticalLayout {
             spacing: 6px;
 
             Text {
-                text: "No scanned folders yet";
+                text: "No watched roots configured";
                 font-family: Theme.font-text;
                 font-size: 14px;
                 font-weight: 600;
@@ -338,7 +378,7 @@ export component SymlinksView inherits VerticalLayout {
             }
 
             Text {
-                text: "Choose AppData\\Roaming, AppData\\Local, or enter a custom path above and click Scan.";
+                text: "Add watched root folders in the Watchers tab to inspect and manage their subfolders here.";
                 font-family: Theme.font-text;
                 font-size: 12.5px;
                 color: Theme.text-secondary;
@@ -347,15 +387,92 @@ export component SymlinksView inherits VerticalLayout {
         }
     }
 
-    // Folder rows
-    for item in root.folders: FolderRow {
-        item: item;
-        busy: root.is-busy;
-        move-and-link => {
-            root.move-and-link-requested(item.path, root.target-base-dir);
+    // Expandable watched roots tree
+    for r in root.roots: VerticalLayout {
+        spacing: 6px;
+
+        RootRow {
+            root-item: r;
+            busy: root.is-busy;
+            toggle-expand => { root.toggle-root-expanded(r.id); }
+            rescan-root => { root.rescan-root-requested(r.path); }
         }
-        toggle-whitelist => {
-            root.toggle-whitelist-requested(item.path, item.is-whitelisted);
+
+        if r.expanded: VerticalLayout {
+            padding-left: 24px;
+            spacing: 6px;
+
+            for item in root.folders: VerticalLayout {
+                if item.root-path == r.path
+                    && (root.show-linked || !item.is-linked)
+                    && (root.show-whitelisted || !item.is-whitelisted): FolderRow {
+                    item: item;
+                    busy: root.is-busy;
+                    open-context-menu(ax, ay) => {
+                        root.open-folder-context-menu(item, ax, ay);
+                    }
+                }
+            }
+        }
+    }
+
+    // Custom Links section (standalone linked folders outside watched roots)
+    HorizontalLayout {
+        padding-top: 8px;
+        alignment: space-between;
+
+        Text {
+            text: "Custom Links";
+            font-family: Theme.font-display;
+            font-size: 16px;
+            font-weight: 600;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+
+        Button {
+            text: "Add Custom Link...";
+            enabled: !root.is-busy;
+            clicked => { root.add-custom-link-requested(); }
+        }
+    }
+
+    if root.custom-links.length == 0: Rectangle {
+        background: Palette.alternate-background;
+        border-color: Theme.content-border;
+        border-width: 1px;
+        border-radius: 6px;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 4px;
+
+            Text {
+                text: "No custom links added yet";
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Use Add Custom Link... to link or track standalone folders outside watched roots.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    for cl in root.custom-links: VerticalLayout {
+        if (root.show-linked || !cl.is-linked)
+            && (root.show-whitelisted || !cl.is-whitelisted): FolderRow {
+            item: cl;
+            busy: root.is-busy;
+            open-context-menu(ax, ay) => {
+                root.open-folder-context-menu(cl, ax, ay);
+            }
         }
     }
 }

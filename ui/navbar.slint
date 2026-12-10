@@ -111,8 +111,8 @@ export component NavBar inherits Rectangle {
             }
 
             NavItem {
-                label: "Overview";
-                icon-source: @image-url("assets/icons/nav_history.svg");
+                label: "Symlinks";
+                icon-source: @image-url("assets/icons/nav_symlinks.svg");
                 active: root.active-index == 0;
                 expanded: root.expanded;
                 clicked => { root.active-index = 0; }
@@ -135,19 +135,11 @@ export component NavBar inherits Rectangle {
             }
 
             NavItem {
-                label: "Symlinks";
-                icon-source: @image-url("assets/icons/nav_symlinks.svg");
+                label: "Disks";
+                icon-source: @image-url("assets/icons/nav_drives.svg");
                 active: root.active-index == 3;
                 expanded: root.expanded;
                 clicked => { root.active-index = 3; }
-            }
-
-            NavItem {
-                label: "Disks";
-                icon-source: @image-url("assets/icons/nav_drives.svg");
-                active: root.active-index == 4;
-                expanded: root.expanded;
-                clicked => { root.active-index = 4; }
             }
         }
 
@@ -155,9 +147,9 @@ export component NavBar inherits Rectangle {
         NavItem {
             label: "Settings";
             icon-source: @image-url("assets/icons/nav_settings.svg");
-            active: root.active-index == 5;
+            active: root.active-index == 4;
             expanded: root.expanded;
-            clicked => { root.active-index = 5; }
+            clicked => { root.active-index = 4; }
         }
     }
 }

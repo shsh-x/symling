@@ -248,3 +248,33 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].id, r_other);
 }
+
+#[test]
+fn custom_redirects_crud_roundtrip() {
+    let db = Db::open_in_memory().unwrap();
+    assert!(db.list_custom_redirects().unwrap().is_empty());
+
+    let id1 = db
+        .add_custom_redirect(r"C:\Games\LargeMod/", r"D:\SymlingStore\Games\LargeMod/")
+        .unwrap();
+    assert!(id1 > 0);
+
+    let list = db.list_custom_redirects().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].src_path, r"C:\Games\LargeMod");
+    assert_eq!(list[0].dst_path, r"D:\SymlingStore\Games\LargeMod");
+
+    // Updating dst_path via upsert keeps the same row.
+    let id1_again = db
+        .add_custom_redirect(r"C:\Games\LargeMod", r"E:\Archive\LargeMod")
+        .unwrap();
+    assert_eq!(id1_again, id1);
+    assert_eq!(
+        db.list_custom_redirects().unwrap()[0].dst_path,
+        r"E:\Archive\LargeMod"
+    );
+
+    assert!(db.remove_custom_redirect(r"C:\Games\LargeMod").unwrap());
+    assert!(!db.remove_custom_redirect(r"C:\Games\LargeMod").unwrap());
+    assert!(db.list_custom_redirects().unwrap().is_empty());
+}

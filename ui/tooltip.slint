@@ -12,6 +12,16 @@ export global TooltipState {
 
 export component TooltipArea inherits TouchArea {
     in property <string> tooltip-text: "";
+    callback right-clicked(length, length);
+
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+            root.right-clicked(
+                self.absolute-position.x + self.mouse-x,
+                self.absolute-position.y + self.mouse-y
+            );
+        }
+    }
 
     changed has-hover => {
         if (self.has-hover && root.tooltip-text != "") {

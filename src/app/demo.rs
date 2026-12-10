@@ -1,7 +1,9 @@
 use super::confirm::ConfirmState;
 use super::core::{sync_dwm_theme, sync_system_accent};
 use super::installer::set_installer_watch_paths_model;
-use crate::{AppWindow, InstallDetectedItem, SortRuleItem, SymlinkFolderItem, TxSummaryItem, WatchRootItem};
+use crate::{
+    AppWindow, InstallDetectedItem, SortRuleItem, SymlinkFolderItem, SymlinkRootItem, WatchRootItem,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -10,145 +12,157 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     let confirm = ConfirmState::default();
     confirm.bind(ui);
 
-    ui.set_overview_is_demo(true);
-    ui.set_symlinks_selected_preset("roaming".into());
-    ui.set_symlinks_root_path("C:\\Users\\Administrator\\AppData\\Roaming".into());
-    ui.set_symlinks_target_base_dir("D:\\SymlingStore".into());
+    ui.set_symlinks_is_demo(true);
     ui.set_settings_default_target_dir("D:\\SymlingStore".into());
     ui.set_settings_db_path("C:\\Users\\Administrator\\AppData\\Local\\Symling\\symling.db".into());
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
     sync_system_accent(ui);
     ui.invoke_apply_theme(ui.get_settings_theme_index());
     ui.set_symlinks_status_banner(
-        "Demo mode (--demo): showing extreme paths, 0 B, 150 GB, Locked, Junction, and Whitelisted states."
+        "Demo mode (--demo): showing extreme paths, 0 B, 150 GB, Locked, Linked, Whitelisted, and Custom Links."
             .into(),
     );
 
+    let roaming_root = "C:\\Users\\Administrator\\AppData\\Roaming";
+    let local_root = "C:\\Users\\Administrator\\AppData\\Local";
+
+    let demo_roots = vec![
+        SymlinkRootItem {
+            id: 1,
+            path: roaming_root.into(),
+            expanded: true,
+            is_scanning: false,
+            folder_count: 3,
+            linked_count: 1,
+            whitelisted_count: 0,
+        },
+        SymlinkRootItem {
+            id: 2,
+            path: local_root.into(),
+            expanded: true,
+            is_scanning: false,
+            folder_count: 3,
+            linked_count: 1,
+            whitelisted_count: 1,
+        },
+    ];
+    ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(demo_roots))));
+
     let demo_folders = vec![
         SymlinkFolderItem {
+            root_path: roaming_root.into(),
             name: "SuperLongApplicationVendorNameThatExceedsNormalColumnWidths_EnterpriseEdition_v2026.12_Build99887766".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\SuperLongCompanyName\\ExtremelyNestedSubfolderStructure\\Cache\\Telemetry\\v4\\Profiles\\Default\\LocalStorage\\IndexedDB\\https_app.example.internal_0.indexeddb.leveldb".into(),
+            target_path: "".into(),
             size_text: "150.0 GB".into(),
             file_count_text: "1,428,571 files".into(),
             status_kind: "normal".into(),
             status_text: "Normal".into(),
-            is_junction: false,
+            is_linked: false,
             is_whitelisted: false,
             is_locked: false,
         },
         SymlinkFolderItem {
+            root_path: local_root.into(),
             name: "Google\\Chrome\\User Data".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\Google\\Chrome\\User Data".into(),
+            target_path: "".into(),
             size_text: "12.8 GB".into(),
             file_count_text: "45,102 files".into(),
             status_kind: "locked".into(),
             status_text: "Locked: chrome.exe, crashpad_handler.exe".into(),
-            is_junction: false,
+            is_linked: false,
             is_whitelisted: false,
             is_locked: true,
         },
         SymlinkFolderItem {
+            root_path: local_root.into(),
             name: "NVIDIA".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\NVIDIA".into(),
+            target_path: "D:\\SymlingStore\\Local\\NVIDIA".into(),
             size_text: "4.2 GB".into(),
             file_count_text: "1,240 files".into(),
-            status_kind: "junction".into(),
-            status_text: "Junction -> D:\\SymlingStore\\Local\\NVIDIA".into(),
-            is_junction: true,
+            status_kind: "linked".into(),
+            status_text: "Linked".into(),
+            is_linked: true,
             is_whitelisted: false,
             is_locked: false,
         },
         SymlinkFolderItem {
+            root_path: local_root.into(),
             name: "1Password".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\1Password".into(),
+            target_path: "".into(),
             size_text: "248.5 MB".into(),
             file_count_text: "312 files".into(),
             status_kind: "whitelisted".into(),
             status_text: "Whitelisted".into(),
-            is_junction: false,
+            is_linked: false,
             is_whitelisted: true,
             is_locked: false,
         },
         SymlinkFolderItem {
+            root_path: roaming_root.into(),
             name: "VeryLongJunctionTargetTest_AudioWorkstationPlugins_VST3_Bundle".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\VeryLongJunctionTargetTest_AudioWorkstationPlugins_VST3_Bundle".into(),
+            target_path: "E:\\ExternalNVMe\\VeryLongStoreDirectoryName\\AudioWorkstationPlugins\\VST3\\Bundle\\Cache".into(),
             size_text: "0 B".into(),
             file_count_text: "0 files".into(),
-            status_kind: "junction".into(),
-            status_text: "Junction -> E:\\ExternalNVMe\\VeryLongStoreDirectoryName\\AudioWorkstationPlugins\\VST3\\Bundle\\Cache".into(),
-            is_junction: true,
+            status_kind: "linked".into(),
+            status_text: "Linked".into(),
+            is_linked: true,
             is_whitelisted: false,
             is_locked: false,
         },
         SymlinkFolderItem {
+            root_path: roaming_root.into(),
             name: "EmptyCacheFolder".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\EmptyCacheFolder".into(),
+            target_path: "".into(),
             size_text: "0 B".into(),
             file_count_text: "0 files".into(),
             status_kind: "normal".into(),
             status_text: "Normal".into(),
-            is_junction: false,
+            is_linked: false,
             is_whitelisted: false,
             is_locked: false,
         },
     ];
     ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(demo_folders))));
 
-    let demo_txs = vec![
-        TxSummaryItem {
-            id: 42,
-            timestamp_text: "2026-12-09 18:40".into(),
-            kind_text: "Move & Link".into(),
-            status_text: "Committed".into(),
-            status_kind: "committed".into(),
-            summary_text: "C:\\Users\\Administrator\\AppData\\Local\\NVIDIA -> D:\\SymlingStore\\Local\\NVIDIA".into(),
-        },
-        TxSummaryItem {
-            id: 41,
-            timestamp_text: "2026-12-09 17:15".into(),
-            kind_text: "Move & Link".into(),
-            status_text: "Committed".into(),
-            status_kind: "committed".into(),
-            summary_text: "C:\\Users\\Administrator\\AppData\\Roaming\\VeryLongJunctionTargetTest_AudioWorkstationPlugins_VST3_Bundle -> E:\\ExternalNVMe\\VeryLongStoreDirectoryName\\AudioWorkstationPlugins\\VST3\\Bundle\\Cache".into(),
-        },
-        TxSummaryItem {
-            id: 40,
-            timestamp_text: "2026-12-09 16:02".into(),
-            kind_text: "Move & Link".into(),
-            status_text: "Rolled Back".into(),
-            status_kind: "rolled_back".into(),
-            summary_text: "C:\\Users\\Administrator\\AppData\\Roaming\\Spotify -> D:\\SymlingStore\\Spotify".into(),
-        },
-        TxSummaryItem {
-            id: 39,
-            timestamp_text: "2026-12-09 15:20".into(),
-            kind_text: "Move & Link".into(),
-            status_text: "Failed".into(),
-            status_kind: "failed".into(),
-            summary_text: "C:\\Users\\Administrator\\AppData\\Local\\Google\\Chrome\\User Data (Locked by chrome.exe)".into(),
-        },
-    ];
-
-    ui.set_overview_moved_count(2);
-    ui.set_overview_moved_size_text("154.2 GB".into());
-    ui.set_overview_whitelisted_count(3);
-    ui.set_overview_can_undo(true);
-    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(demo_txs))));
+    let demo_custom_links = vec![SymlinkFolderItem {
+        root_path: "".into(),
+        name: "LargeModPack".into(),
+        path: "C:\\Games\\SkyrimSE\\LargeModPack".into(),
+        target_path: "D:\\SymlingStore\\Games\\LargeModPack".into(),
+        size_text: "38.4 GB".into(),
+        file_count_text: "Custom Link".into(),
+        status_kind: "linked".into(),
+        status_text: "Linked".into(),
+        is_linked: true,
+        is_whitelisted: false,
+        is_locked: false,
+    }];
+    ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(demo_custom_links))));
 
     let ui_weak = ui.as_weak();
-    ui.on_select_symlink_preset(move |preset| {
-        if let Some(ui) = ui_weak.upgrade() {
-            let p = if preset.as_str() == "local" {
-                "C:\\Users\\Administrator\\AppData\\Local"
-            } else {
-                "C:\\Users\\Administrator\\AppData\\Roaming"
-            };
-            ui.set_symlinks_root_path(p.into());
+    ui.on_toggle_symlink_root_expanded(move |root_id| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let model = ui.get_symlinks_roots();
+        let mut updated = Vec::with_capacity(model.row_count());
+        for i in 0..model.row_count() {
+            if let Some(mut r) = model.row_data(i) {
+                if r.id == root_id {
+                    r.expanded = !r.expanded;
+                }
+                updated.push(r);
+            }
         }
+        ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
     });
 
     let ui_weak = ui.as_weak();
-    ui.on_scan_symlinks_requested(move |root| {
+    ui.on_rescan_symlink_root_requested(move |root| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_symlinks_status_banner(
                 format!("Demo mode: simulated scan of {} (real disk untouched).", root).into(),
@@ -157,19 +171,63 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
-    let confirm_move = confirm.clone();
-    ui.on_move_and_link_requested(move |src_path, dst_base| {
+    ui.on_open_move_dialog_requested(move |src_path, is_custom_link| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let base_trimmed = dst_base.trim().to_string();
-        if base_trimmed.is_empty() {
-            ui.set_symlinks_status_banner("Specify a target store directory first.".into());
-            return;
-        }
-        let folder_name = Path::new(src_path.as_str())
+        let src_name = Path::new(src_path.as_str())
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Folder".to_string());
-        let dst = format!("{}\\{}", base_trimmed.trim_end_matches('\\'), folder_name);
+        let subs = vec![
+            SharedString::from("Caches"),
+            SharedString::from("Games"),
+            SharedString::from("Local"),
+        ];
+        ui.set_move_dialog_src_path(src_path);
+        ui.set_move_dialog_src_name(src_name.clone().into());
+        ui.set_move_dialog_store_root(ui.get_settings_default_target_dir());
+        ui.set_move_dialog_subfolders(ModelRc::from(Rc::new(VecModel::from(subs))));
+        ui.set_move_dialog_selected_subfolder("".into());
+        ui.set_move_dialog_rename_enabled(false);
+        ui.set_move_dialog_custom_name(src_name.into());
+        ui.set_move_dialog_creating_folder(false);
+        ui.set_move_dialog_new_folder_name("".into());
+        ui.set_move_dialog_error("".into());
+        ui.set_move_dialog_is_custom_link(is_custom_link);
+        ui.set_move_dialog_open(true);
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_move_dialog_create_subfolder(move |name| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() {
+            ui.set_move_dialog_error("Enter a valid subfolder name.".into());
+            return;
+        }
+        let model = ui.get_move_dialog_subfolders();
+        let mut subs: Vec<SharedString> = (0..model.row_count())
+            .filter_map(|i| model.row_data(i))
+            .collect();
+        if !subs.iter().any(|s| s.as_str().eq_ignore_ascii_case(&trimmed)) {
+            subs.push(SharedString::from(trimmed.clone()));
+        }
+        ui.set_move_dialog_subfolders(ModelRc::from(Rc::new(VecModel::from(subs))));
+        ui.set_move_dialog_selected_subfolder(trimmed.into());
+        ui.set_move_dialog_creating_folder(false);
+        ui.set_move_dialog_new_folder_name("".into());
+        ui.set_move_dialog_error("".into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let confirm_move = confirm.clone();
+    ui.on_move_and_link_confirmed(move |src_path, target_base, target_name, is_custom_link| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_move_dialog_open(false);
+        let dst = format!(
+            "{}\\{}",
+            target_base.trim().trim_end_matches('\\'),
+            target_name.trim()
+        );
         let detail = format!("{src_path}\n-> {dst}");
         let src_owned = src_path.to_string();
         confirm_move.confirm_or_run(
@@ -179,7 +237,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
             &detail,
             "Move & Link",
             move |ui| {
-                apply_demo_move_and_link(ui, &src_owned, &dst);
+                apply_demo_move_and_link(ui, &src_owned, &dst, is_custom_link);
             },
         );
     });
@@ -189,17 +247,19 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_toggle_whitelist_requested(move |folder_path, currently_wl| {
         let Some(ui) = ui_weak.upgrade() else { return };
         if currently_wl {
-            apply_demo_whitelist(ui_weak.upgrade().as_ref().unwrap(), &folder_path, false, false);
+            apply_demo_whitelist(&ui, &folder_path, false, false);
             return;
         }
         let model = ui.get_symlinks_folders();
-        let junction_info = (0..model.row_count())
+        let custom_model = ui.get_symlinks_custom_links();
+        let linked_target = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
-            .find(|item| item.path == folder_path && item.is_junction)
-            .map(|item| item.status_text.to_string());
+            .chain((0..custom_model.row_count()).filter_map(|i| custom_model.row_data(i)))
+            .find(|item| item.path == folder_path && item.is_linked)
+            .map(|item| item.target_path.to_string());
 
-        if let Some(status_text) = junction_info {
-            let detail = format!("{folder_path}\n{status_text}");
+        if let Some(target_path) = linked_target {
+            let detail = format!("{folder_path}\nTarget: {target_path}");
             let path_restore = folder_path.to_string();
             let path_only = folder_path.to_string();
             confirm_wl.ask_choice(
@@ -207,7 +267,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
                 "Folder is Already Linked",
                 "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
                 &detail,
-                "Restore folder & Whitelist",
+                "Restore & Whitelist",
                 "Whitelist only",
                 move |ui| {
                     apply_demo_whitelist(ui, &path_restore, true, true);
@@ -222,47 +282,21 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
-    let confirm_undo_last = confirm.clone();
-    ui.on_undo_last_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let tx_model = ui.get_overview_recent_txs();
-        let detail = (0..tx_model.row_count())
-            .filter_map(|i| tx_model.row_data(i))
-            .find(|tx| tx.status_kind.as_str() == "committed")
-            .map(|tx| format!("#{} · {}", tx.id, tx.summary_text))
-            .unwrap_or_else(|| "Most recent committed transaction".to_string());
-        confirm_undo_last.confirm_or_run(
-            &ui,
-            "Undo Last Transaction",
-            "Restore files back to their original location and remove the junction?",
-            &detail,
-            "Undo Transaction",
-            move |ui| {
-                simulate_demo_undo(ui, None);
-            },
-        );
+    ui.on_reveal_in_explorer_requested(move |path| {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_symlinks_status_banner(
+                format!("Demo mode: would reveal {path} in Windows Explorer.").into(),
+            );
+        }
     });
 
     let ui_weak = ui.as_weak();
-    let confirm_undo_tx = confirm.clone();
-    ui.on_undo_tx(move |tx_id| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let tx_model = ui.get_overview_recent_txs();
-        let detail = (0..tx_model.row_count())
-            .filter_map(|i| tx_model.row_data(i))
-            .find(|tx| tx.id == tx_id)
-            .map(|tx| tx.summary_text.to_string())
-            .unwrap_or_else(|| format!("Transaction #{tx_id}"));
-        confirm_undo_tx.confirm_or_run(
-            &ui,
-            &format!("Undo Transaction #{tx_id}"),
-            "Restore files back to their original location and remove the junction?",
-            &detail,
-            "Undo Transaction",
-            move |ui| {
-                simulate_demo_undo(ui, Some(tx_id));
-            },
-        );
+    ui.on_add_custom_link_requested(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_symlinks_status_banner(
+                "Demo mode: native folder picker is disabled in demo mode.".into(),
+            );
+        }
     });
 
     let ui_weak = ui.as_weak();
@@ -274,7 +308,6 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
             return;
         }
         ui.set_settings_default_target_dir(trimmed.clone().into());
-        ui.set_symlinks_target_base_dir(trimmed.clone().into());
         ui.set_installer_target_base_dir(trimmed.clone().into());
         ui.set_settings_status_message(
             format!("Demo mode: updated default target directory to {trimmed} (not saved to disk).")
@@ -321,109 +354,96 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     setup_demo_installer(ui, confirm);
 }
 
-fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str) {
+fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom_link: bool) {
     let model = ui.get_symlinks_folders();
     let mut updated = Vec::with_capacity(model.row_count());
     for i in 0..model.row_count() {
         if let Some(mut item) = model.row_data(i) {
             if item.path.as_str() == src_path {
-                item.is_junction = true;
-                item.status_kind = "junction".into();
-                item.status_text = format!("Junction -> {dst}").into();
+                item.is_linked = true;
+                item.target_path = dst.into();
+                item.status_kind = "linked".into();
+                item.status_text = "Linked".into();
             }
             updated.push(item);
         }
     }
     ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-    ui.set_overview_moved_count(ui.get_overview_moved_count() + 1);
-    ui.set_overview_can_undo(true);
+    if is_custom_link {
+        let custom = ui.get_symlinks_custom_links();
+        let mut custom_vec: Vec<SymlinkFolderItem> = (0..custom.row_count())
+            .filter_map(|i| custom.row_data(i))
+            .collect();
+        let name = Path::new(src_path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| src_path.to_string());
+        custom_vec.push(SymlinkFolderItem {
+            root_path: "".into(),
+            name: name.into(),
+            path: src_path.into(),
+            target_path: dst.into(),
+            size_text: "—".into(),
+            file_count_text: "Custom Link".into(),
+            status_kind: "linked".into(),
+            status_text: "Linked".into(),
+            is_linked: true,
+            is_whitelisted: false,
+            is_locked: false,
+        });
+        ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(custom_vec))));
+    }
     ui.set_symlinks_status_banner(
         format!("Demo mode: simulated Move & Link {src_path} -> {dst}.").into(),
     );
-
-    let tx_model = ui.get_overview_recent_txs();
-    let next_id = tx_model.row_data(0).map(|t| t.id + 1).unwrap_or(1);
-    let mut txs = Vec::with_capacity(tx_model.row_count() + 1);
-    txs.push(TxSummaryItem {
-        id: next_id,
-        timestamp_text: "2026-12-09 18:55".into(),
-        kind_text: "Move & Link".into(),
-        status_text: "Committed".into(),
-        status_kind: "committed".into(),
-        summary_text: format!("{src_path} -> {dst}").into(),
-    });
-    for i in 0..tx_model.row_count() {
-        if let Some(tx) = tx_model.row_data(i) {
-            txs.push(tx);
-        }
-    }
-    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(txs))));
 }
 
 fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore_junction: bool) {
+    let update_list = |items: Vec<SymlinkFolderItem>| -> Vec<SymlinkFolderItem> {
+        items
+            .into_iter()
+            .map(|mut item| {
+                if item.path.as_str() == folder_path {
+                    item.is_whitelisted = new_wl;
+                    if restore_junction {
+                        item.is_linked = false;
+                        item.target_path = "".into();
+                    }
+                    if new_wl {
+                        item.status_kind = "whitelisted".into();
+                        item.status_text = "Whitelisted".into();
+                    } else if item.is_linked {
+                        item.status_kind = "linked".into();
+                        item.status_text = "Linked".into();
+                    } else if !item.is_locked {
+                        item.status_kind = "normal".into();
+                        item.status_text = "Normal".into();
+                    }
+                }
+                item
+            })
+            .collect()
+    };
+
     let model = ui.get_symlinks_folders();
-    let mut updated = Vec::with_capacity(model.row_count());
-    for i in 0..model.row_count() {
-        if let Some(mut item) = model.row_data(i) {
-            if item.path.as_str() == folder_path {
-                item.is_whitelisted = new_wl;
-                if restore_junction {
-                    item.is_junction = false;
-                }
-                if new_wl {
-                    item.status_kind = "whitelisted".into();
-                    item.status_text = "Whitelisted".into();
-                } else if !item.is_junction && !item.is_locked {
-                    item.status_kind = "normal".into();
-                    item.status_text = "Normal".into();
-                }
-            }
-            updated.push(item);
-        }
-    }
-    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-    let delta = if new_wl { 1 } else { -1 };
-    ui.set_overview_whitelisted_count((ui.get_overview_whitelisted_count() + delta).max(0));
+    let folders: Vec<SymlinkFolderItem> = (0..model.row_count())
+        .filter_map(|i| model.row_data(i))
+        .collect();
+    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(update_list(folders)))));
+
+    let custom = ui.get_symlinks_custom_links();
+    let custom_items: Vec<SymlinkFolderItem> = (0..custom.row_count())
+        .filter_map(|i| custom.row_data(i))
+        .collect();
+    ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(update_list(custom_items)))));
+
     if restore_junction {
-        ui.set_overview_moved_count((ui.get_overview_moved_count() - 1).max(0));
         ui.set_symlinks_status_banner(
             format!("Demo mode: simulated restore & whitelist for {folder_path}.").into(),
         );
     } else if new_wl {
         ui.set_symlinks_status_banner(
             format!("Demo mode: whitelisted {folder_path}.").into(),
-        );
-    }
-}
-
-fn simulate_demo_undo(ui: &AppWindow, target_tx_id: Option<i32>) {
-    let tx_model = ui.get_overview_recent_txs();
-    let mut updated = Vec::with_capacity(tx_model.row_count());
-    let mut undone_id: Option<i32> = None;
-    let mut has_remaining_committed = false;
-
-    for i in 0..tx_model.row_count() {
-        if let Some(mut tx) = tx_model.row_data(i) {
-            let matches_target = match target_tx_id {
-                Some(id) => tx.id == id,
-                None => undone_id.is_none(),
-            };
-            if matches_target && tx.status_kind.as_str() == "committed" {
-                tx.status_kind = "rolled_back".into();
-                tx.status_text = "Rolled Back".into();
-                undone_id = Some(tx.id);
-            } else if tx.status_kind.as_str() == "committed" {
-                has_remaining_committed = true;
-            }
-            updated.push(tx);
-        }
-    }
-    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(updated))));
-    ui.set_overview_can_undo(has_remaining_committed);
-    if let Some(id) = undone_id {
-        ui.set_overview_moved_count((ui.get_overview_moved_count() - 1).max(0));
-        ui.set_overview_status_message(
-            format!("Demo mode: simulated Undo for transaction #{id}.").into(),
         );
     }
 }

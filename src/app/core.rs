@@ -1,17 +1,21 @@
 use super::confirm::ConfirmState;
 use super::installer::bind_installer_callbacks;
 use super::watchers::{bind_watcher_callbacks, refresh_watchers, sync_watcher};
-use crate::db::{Db, tx_kind, tx_status};
+use crate::db::Db;
 use crate::engine;
 use crate::fs;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
-use crate::{AppWindow, SymlinkFolderItem, Theme, TxSummaryItem};
+use crate::{AppWindow, SymlinkFolderItem, SymlinkRootItem, Theme};
 use raw_window_handle::HasWindowHandle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::collections::HashMap;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let db_path = resolve_db_path();
@@ -19,11 +23,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         let _ = std::fs::create_dir_all(parent);
     }
 
-    let roaming = std::env::var("APPDATA").unwrap_or_default();
-    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
-
-    ui.set_symlinks_selected_preset("roaming".into());
-    ui.set_symlinks_root_path(roaming.clone().into());
+    ui.set_symlinks_is_demo(false);
     ui.set_settings_db_path(db_path.to_string_lossy().into_owned().into());
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
 
@@ -33,7 +33,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let mut theme_index = 0i32;
 
     if let Ok(db) = Db::open(&db_path) {
-        refresh_overview(ui, &db);
+        refresh_symlinks_roots(ui, &db);
+        refresh_custom_links(ui, &db);
         refresh_watchers(ui, &db);
         if let Ok(Some(saved)) = db.get_setting("default_target_dir") {
             let trimmed = saved.trim();
@@ -42,10 +43,12 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             }
         }
         if let Ok(Some(val)) = db.get_setting("auto_start_watchers") {
-            auto_start_watchers = !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
+            auto_start_watchers =
+                !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
         }
         if let Ok(Some(val)) = db.get_setting("confirm_destructive_actions") {
-            confirm_destructive = !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
+            confirm_destructive =
+                !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
         }
         if let Ok(Some(val)) = db.get_setting("app_theme") {
             theme_index = match val.trim().to_ascii_lowercase().as_str() {
@@ -55,7 +58,6 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             };
         }
     }
-    ui.set_symlinks_target_base_dir(effective_target_base.clone().into());
     ui.set_settings_default_target_dir(effective_target_base.clone().into());
     ui.set_settings_auto_start_watchers(auto_start_watchers);
     ui.set_settings_confirm_destructive_actions(confirm_destructive);
@@ -76,8 +78,20 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         }
     }
 
+    bind_settings_callbacks(ui, &db_path, Arc::clone(&active_watcher), suppression.clone());
+    bind_symlinks_callbacks(ui, &db_path, confirm.clone());
+    bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm.clone());
+    bind_installer_callbacks(ui, db_path, confirm);
+}
+
+fn bind_settings_callbacks(
+    ui: &AppWindow,
+    db_path: &Path,
+    active_watcher: Arc<Mutex<Option<DebouncedWatcher>>>,
+    suppression: SuppressionSet,
+) {
     let ui_weak = ui.as_weak();
-    let db_path_settings = db_path.clone();
+    let db_path_settings = db_path.to_path_buf();
     ui.on_save_default_target_dir(move |dir| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let trimmed = dir.trim().to_string();
@@ -85,10 +99,10 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             ui.set_settings_status_message("Enter a valid target directory.".into());
             return;
         }
-        match Db::open(&db_path_settings).and_then(|db| db.set_setting("default_target_dir", &trimmed)) {
+        match Db::open(&db_path_settings).and_then(|db| db.set_setting("default_target_dir", &trimmed))
+        {
             Ok(()) => {
                 ui.set_settings_default_target_dir(trimmed.clone().into());
-                ui.set_symlinks_target_base_dir(trimmed.clone().into());
                 ui.set_installer_target_base_dir(trimmed.clone().into());
                 ui.set_settings_status_message(
                     format!("Saved default target directory: {trimmed}").into(),
@@ -101,18 +115,22 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_auto_watch = db_path.clone();
-    let watcher_ref_setting = Arc::clone(&active_watcher);
-    let sup_ref_setting = suppression.clone();
+    let db_path_auto_watch = db_path.to_path_buf();
+    let watcher_ref_setting = active_watcher;
+    let sup_ref_setting = suppression;
     ui.on_toggle_auto_start_watchers(move |enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let val = if enabled { "true" } else { "false" };
-        if let Err(err) = Db::open(&db_path_auto_watch).and_then(|db| db.set_setting("auto_start_watchers", val)) {
+        if let Err(err) =
+            Db::open(&db_path_auto_watch).and_then(|db| db.set_setting("auto_start_watchers", val))
+        {
             ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
             return;
         }
         if enabled {
-            if let Err(err) = sync_watcher(&db_path_auto_watch, &watcher_ref_setting, &sup_ref_setting, ui.as_weak()) {
+            if let Err(err) =
+                sync_watcher(&db_path_auto_watch, &watcher_ref_setting, &sup_ref_setting, ui.as_weak())
+            {
                 ui.set_settings_status_message(format!("Saved setting, watcher warning: {err}").into());
             } else {
                 ui.set_settings_status_message("Auto-start watchers enabled.".into());
@@ -126,11 +144,13 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_confirm = db_path.clone();
+    let db_path_confirm = db_path.to_path_buf();
     ui.on_toggle_confirm_destructive_actions(move |enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let val = if enabled { "true" } else { "false" };
-        if let Err(err) = Db::open(&db_path_confirm).and_then(|db| db.set_setting("confirm_destructive_actions", val)) {
+        if let Err(err) = Db::open(&db_path_confirm)
+            .and_then(|db| db.set_setting("confirm_destructive_actions", val))
+        {
             ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
         } else {
             ui.set_settings_status_message(
@@ -145,7 +165,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_theme = db_path.clone();
+    let db_path_theme = db_path.to_path_buf();
     ui.on_theme_changed(move |idx| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let val = match idx {
@@ -160,70 +180,89 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             ui.set_settings_status_message(format!("Theme set to {val}.").into());
         }
     });
+}
 
+fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState) {
     let ui_weak = ui.as_weak();
-    ui.on_select_symlink_preset(move |preset| {
-        if let Some(ui) = ui_weak.upgrade() {
-            let path = match preset.as_str() {
-                "local" => local.clone(),
-                _ => roaming.clone(),
-            };
-            ui.set_symlinks_root_path(path.into());
-        }
-    });
-
-    let ui_weak = ui.as_weak();
-    let db_path_scan = db_path.clone();
-    ui.on_scan_symlinks_requested(move |root_path| {
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_symlink_root_expanded(move |root_id| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let root_str = root_path.trim().to_string();
-        if root_str.is_empty() {
-            ui.set_symlinks_status_banner("Enter a folder path to scan.".into());
-            return;
-        }
-        ui.set_symlinks_is_busy(true);
-        ui.set_symlinks_status_banner("".into());
+        let model = ui.get_symlinks_roots();
+        let mut updated = Vec::with_capacity(model.row_count());
+        let mut scan_path: Option<String> = None;
 
-        let ui_done = ui.as_weak();
-        let db_path_thread = db_path_scan.clone();
-        std::thread::spawn(move || {
-            let result = scan_folders_with_status(&db_path_thread, Path::new(&root_str));
-            let _ = ui_done.upgrade_in_event_loop(move |ui| {
-                ui.set_symlinks_is_busy(false);
-                match result {
-                    Ok(items) => {
-                        let count = items.len();
-                        ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
-                        ui.set_symlinks_status_banner(
-                            format!("Scanned {count} folder(s) in {root_str}.").into(),
-                        );
-                    }
-                    Err(err) => {
-                        ui.set_symlinks_status_banner(format!("Scan failed: {err}").into());
+        for i in 0..model.row_count() {
+            if let Some(mut r) = model.row_data(i) {
+                if r.id == root_id {
+                    r.expanded = !r.expanded;
+                    if r.expanded && !has_folders_for_root(&ui, r.path.as_str()) {
+                        scan_path = Some(r.path.to_string());
                     }
                 }
-            });
-        });
+                updated.push(r);
+            }
+        }
+        ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
+        if let Some(path) = scan_path {
+            spawn_scan_root(&ui, &db_p, path);
+        }
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_move = db_path.clone();
-    let confirm_move = confirm.clone();
-    ui.on_move_and_link_requested(move |src_path, target_base| {
+    let db_p = db_path.to_path_buf();
+    ui.on_rescan_symlink_root_requested(move |root_path| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let src = PathBuf::from(src_path.as_str());
-        let base_str = target_base.trim().to_string();
-        if base_str.is_empty() {
-            ui.set_symlinks_status_banner("Specify a target store directory first.".into());
+        spawn_scan_root(&ui, &db_p, root_path.to_string());
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_open_move_dialog_requested(move |src_path, is_custom_link| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        open_move_dialog(&ui, src_path.as_str(), is_custom_link);
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_move_dialog_create_subfolder(move |folder_name| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let trimmed = folder_name.trim().to_string();
+        if trimmed.is_empty() || trimmed.contains('\\') || trimmed.contains('/') || trimmed == ".." {
+            ui.set_move_dialog_error("Enter a valid subfolder name.".into());
             return;
         }
-        let Some(folder_name) = src.file_name() else {
-            ui.set_symlinks_status_banner("Invalid source folder path.".into());
+        let store_root = ui.get_move_dialog_store_root().to_string();
+        if store_root.trim().is_empty() {
+            ui.set_move_dialog_error("Configure a storage root in Settings first.".into());
             return;
-        };
-        let dst = Path::new(&base_str).join(folder_name);
+        }
+        let new_dir = Path::new(&store_root).join(&trimmed);
+        if let Err(err) = std::fs::create_dir_all(&new_dir) {
+            ui.set_move_dialog_error(format!("Failed to create folder: {err}").into());
+            return;
+        }
+        let subs = list_store_subfolders(Path::new(&store_root));
+        ui.set_move_dialog_subfolders(ModelRc::from(Rc::new(VecModel::from(subs))));
+        ui.set_move_dialog_selected_subfolder(trimmed.into());
+        ui.set_move_dialog_creating_folder(false);
+        ui.set_move_dialog_new_folder_name("".into());
+        ui.set_move_dialog_error("".into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    let confirm_move = confirm.clone();
+    ui.on_move_and_link_confirmed(move |src_path, target_base, target_name, is_custom_link| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let base_str = target_base.trim().to_string();
+        let name_str = target_name.trim().to_string();
+        if base_str.is_empty() || name_str.is_empty() {
+            ui.set_move_dialog_error("Specify a valid destination and folder name.".into());
+            return;
+        }
+        ui.set_move_dialog_open(false);
+        let src = PathBuf::from(src_path.as_str());
+        let dst = Path::new(&base_str).join(&name_str);
         let detail = format!("{}\n-> {}", src.display(), dst.display());
-        let db_path_run = db_path_move.clone();
+        let db_run = db_p.clone();
         confirm_move.confirm_or_run(
             &ui,
             "Move & Link Folder",
@@ -231,18 +270,18 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             &detail,
             "Move & Link",
             move |ui| {
-                spawn_move_and_link(ui, &db_path_run, src, dst);
+                spawn_move_and_link(ui, &db_run, src, dst, is_custom_link);
             },
         );
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_wl = db_path.clone();
-    let confirm_wl = confirm.clone();
+    let db_p = db_path.to_path_buf();
+    let confirm_wl = confirm;
     ui.on_toggle_whitelist_requested(move |folder_path, currently_wl| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let path_str = folder_path.to_string();
-        let Ok(db) = Db::open(&db_path_wl) else {
+        let Ok(db) = Db::open(&db_p) else {
             ui.set_symlinks_status_banner("Failed to open database.".into());
             return;
         };
@@ -252,7 +291,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
                 ui.set_symlinks_status_banner(format!("Whitelist update failed: {err}").into());
                 return;
             }
-            update_symlink_whitelist_row(&ui, &db, &path_str, false);
+            update_symlink_whitelist_row(&ui, &path_str, false);
             return;
         }
 
@@ -271,16 +310,16 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
                 (None, Some(id)) => format!("{path_str} (tx #{id})"),
                 (None, None) => path_str.clone(),
             };
-            let db_restore = db_path_wl.clone();
+            let db_restore = db_p.clone();
             let path_restore = path_str.clone();
-            let db_only = db_path_wl.clone();
+            let db_only = db_p.clone();
             let path_only = path_str.clone();
             confirm_wl.ask_choice(
                 &ui,
                 "Folder is Already Linked",
                 "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
                 &detail,
-                "Restore folder & Whitelist",
+                "Restore & Whitelist",
                 "Whitelist only",
                 move |ui| {
                     spawn_restore_and_whitelist(ui, &db_restore, path_restore);
@@ -293,7 +332,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
                             );
                             return;
                         }
-                        update_symlink_whitelist_row(ui, &db, &path_only, true);
+                        update_symlink_whitelist_row(ui, &path_only, true);
                     }
                 },
             );
@@ -304,64 +343,211 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             ui.set_symlinks_status_banner(format!("Whitelist update failed: {err}").into());
             return;
         }
-        update_symlink_whitelist_row(&ui, &db, &path_str, true);
+        update_symlink_whitelist_row(&ui, &path_str, true);
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_undo = db_path.clone();
-    let confirm_undo_last = confirm.clone();
-    ui.on_undo_last_requested(move || {
+    ui.on_reveal_in_explorer_requested(move |path| {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let detail = Db::open(&db_path_undo)
-            .ok()
-            .and_then(|db| {
-                db.get_last_committed_tx()
-                    .ok()
-                    .flatten()
-                    .map(|tx| format!("#{} · {}", tx.id, summarize_tx(&db, tx.id)))
-            })
-            .unwrap_or_else(|| "Most recent committed transaction".to_string());
-        let db_run = db_path_undo.clone();
-        confirm_undo_last.confirm_or_run(
-            &ui,
-            "Undo Last Transaction",
-            "Restore files back to their original location and remove the junction?",
-            &detail,
-            "Undo Transaction",
-            move |ui| {
-                spawn_undo(ui, &db_run, None);
-            },
-        );
+        let path_str = path.trim();
+        if path_str.is_empty() {
+            return;
+        }
+        if let Err(err) = std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{path_str}"))
+            .spawn()
+        {
+            ui.set_symlinks_status_banner(format!("Failed to open Explorer: {err}").into());
+        }
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_undo_tx = db_path.clone();
-    let confirm_undo_tx = confirm.clone();
-    ui.on_undo_tx(move |tx_id| {
+    let db_p = db_path.to_path_buf();
+    ui.on_add_custom_link_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
-        let detail = Db::open(&db_path_undo_tx)
-            .ok()
-            .map(|db| summarize_tx(&db, i64::from(tx_id)))
-            .unwrap_or_else(|| format!("Transaction #{tx_id}"));
-        let db_run = db_path_undo_tx.clone();
-        confirm_undo_tx.confirm_or_run(
-            &ui,
-            &format!("Undo Transaction #{tx_id}"),
-            "Restore files back to their original location and remove the junction?",
-            &detail,
-            "Undo Transaction",
-            move |ui| {
-                spawn_undo(ui, &db_run, Some(i64::from(tx_id)));
-            },
-        );
+        let ui_done = ui.as_weak();
+        let db_thread = db_p.clone();
+        std::thread::spawn(move || {
+            let picked = pick_folder_native();
+            let _ = ui_done.upgrade_in_event_loop(move |ui| {
+                let Some(folder_path) = picked else { return };
+                let p = Path::new(&folder_path);
+                if let Ok(Some(target)) = fs::read_junction_target(p) {
+                    if let Ok(db) = Db::open(&db_thread) {
+                        let target_str = target.to_string_lossy().into_owned();
+                        if let Err(err) = db.add_custom_redirect(&folder_path, &target_str) {
+                            ui.set_symlinks_status_banner(
+                                format!("Failed to save custom link: {err}").into(),
+                            );
+                        } else {
+                            refresh_custom_links(&ui, &db);
+                            ui.set_symlinks_status_banner(
+                                format!("Added Custom Link: {folder_path} -> {target_str}").into(),
+                            );
+                        }
+                    }
+                } else {
+                    open_move_dialog(&ui, &folder_path, true);
+                }
+            });
+        });
     });
-
-    bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm.clone());
-    bind_installer_callbacks(ui, db_path, confirm);
 }
 
-fn spawn_move_and_link(ui: &AppWindow, db_path: &Path, src: PathBuf, dst: PathBuf) {
-    let root_str = ui.get_symlinks_root_path().to_string();
+fn open_move_dialog(ui: &AppWindow, src_path: &str, is_custom_link: bool) {
+    let store_root = ui.get_settings_default_target_dir().to_string();
+    let src_name = Path::new(src_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let subs = if store_root.trim().is_empty() {
+        Vec::new()
+    } else {
+        list_store_subfolders(Path::new(&store_root))
+    };
+
+    ui.set_move_dialog_src_path(src_path.into());
+    ui.set_move_dialog_src_name(src_name.clone().into());
+    ui.set_move_dialog_store_root(store_root.into());
+    ui.set_move_dialog_subfolders(ModelRc::from(Rc::new(VecModel::from(subs))));
+    ui.set_move_dialog_selected_subfolder("".into());
+    ui.set_move_dialog_rename_enabled(false);
+    ui.set_move_dialog_custom_name(src_name.into());
+    ui.set_move_dialog_creating_folder(false);
+    ui.set_move_dialog_new_folder_name("".into());
+    ui.set_move_dialog_error("".into());
+    ui.set_move_dialog_is_custom_link(is_custom_link);
+    ui.set_move_dialog_open(true);
+}
+
+fn list_store_subfolders(store_root: &Path) -> Vec<SharedString> {
+    let Ok(entries) = std::fs::read_dir(store_root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|ft| ft.is_dir()).unwrap_or(false))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort_by_key(|a| a.to_ascii_lowercase());
+    names.into_iter().map(SharedString::from).collect()
+}
+
+fn pick_folder_native() -> Option<String> {
+    let script = concat!(
+        "Add-Type -AssemblyName System.Windows.Forms; ",
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; ",
+        "$d.Description = 'Select a folder to link or track'; ",
+        "if ($d.ShowDialog() -eq 'OK') { Write-Output $d.SelectedPath }"
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+fn has_folders_for_root(ui: &AppWindow, root_path: &str) -> bool {
+    let model = ui.get_symlinks_folders();
+    (0..model.row_count())
+        .filter_map(|i| model.row_data(i))
+        .any(|f| f.root_path.as_str().eq_ignore_ascii_case(root_path))
+}
+
+fn set_root_scanning(ui: &AppWindow, root_path: &str, scanning: bool) {
+    let model = ui.get_symlinks_roots();
+    let mut updated = Vec::with_capacity(model.row_count());
+    for i in 0..model.row_count() {
+        if let Some(mut r) = model.row_data(i) {
+            if r.path.as_str().eq_ignore_ascii_case(root_path) {
+                r.is_scanning = scanning;
+                if scanning {
+                    r.expanded = true;
+                }
+            }
+            updated.push(r);
+        }
+    }
+    ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
+}
+
+fn merge_root_scan_results(ui: &AppWindow, root_path: &str, new_items: Vec<SymlinkFolderItem>) {
+    let linked_count = new_items.iter().filter(|i| i.is_linked).count() as i32;
+    let whitelisted_count = new_items.iter().filter(|i| i.is_whitelisted).count() as i32;
+    let folder_count = new_items.len() as i32;
+
+    let model = ui.get_symlinks_folders();
+    let mut merged: Vec<SymlinkFolderItem> = (0..model.row_count())
+        .filter_map(|i| model.row_data(i))
+        .filter(|f| !f.root_path.as_str().eq_ignore_ascii_case(root_path))
+        .collect();
+    merged.extend(new_items);
+    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(merged))));
+
+    let roots_model = ui.get_symlinks_roots();
+    let mut updated_roots = Vec::with_capacity(roots_model.row_count());
+    for i in 0..roots_model.row_count() {
+        if let Some(mut r) = roots_model.row_data(i) {
+            if r.path.as_str().eq_ignore_ascii_case(root_path) {
+                r.is_scanning = false;
+                r.folder_count = folder_count;
+                r.linked_count = linked_count;
+                r.whitelisted_count = whitelisted_count;
+            }
+            updated_roots.push(r);
+        }
+    }
+    ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated_roots))));
+}
+
+fn spawn_scan_root(ui: &AppWindow, db_path: &Path, root_path: String) {
+    set_root_scanning(ui, &root_path, true);
+    let ui_done = ui.as_weak();
+    let db_thread = db_path.to_path_buf();
+    std::thread::spawn(move || {
+        let result = scan_folders_with_status(&db_thread, Path::new(&root_path));
+        let _ = ui_done.upgrade_in_event_loop(move |ui| match result {
+            Ok(items) => {
+                let count = items.len();
+                merge_root_scan_results(&ui, &root_path, items);
+                ui.set_symlinks_status_banner(
+                    format!("Scanned {count} folder(s) in {root_path}.").into(),
+                );
+            }
+            Err(err) => {
+                set_root_scanning(&ui, &root_path, false);
+                ui.set_symlinks_status_banner(format!("Scan failed: {err}").into());
+            }
+        });
+    });
+}
+
+fn find_matching_root_for_path(ui: &AppWindow, folder_path: &Path) -> Option<String> {
+    let parent = folder_path.parent()?.to_string_lossy().into_owned();
+    let roots = ui.get_symlinks_roots();
+    (0..roots.row_count())
+        .filter_map(|i| roots.row_data(i))
+        .find(|r| r.path.as_str().eq_ignore_ascii_case(&parent))
+        .map(|r| r.path.to_string())
+}
+
+fn spawn_move_and_link(
+    ui: &AppWindow,
+    db_path: &Path,
+    src: PathBuf,
+    dst: PathBuf,
+    is_custom_link: bool,
+) {
+    let matching_root = find_matching_root_for_path(ui, &src);
     ui.set_symlinks_is_busy(true);
     ui.set_symlinks_status_banner(
         format!("Moving {} -> {}...", src.display(), dst.display()).into(),
@@ -375,14 +561,19 @@ fn spawn_move_and_link(ui: &AppWindow, db_path: &Path, src: PathBuf, dst: PathBu
             if let Some(parent) = dst.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            engine::execute_move_and_link(&db, &src, &dst).map_err(|e| e.to_string())
+            let tx_id = engine::execute_move_and_link(&db, &src, &dst).map_err(|e| e.to_string())?;
+            if is_custom_link {
+                let _ = db.add_custom_redirect(
+                    &src.to_string_lossy(),
+                    &dst.to_string_lossy(),
+                );
+            }
+            Ok(tx_id)
         })();
 
-        let rescanned = if !root_str.is_empty() {
-            scan_folders_with_status(&db_path_thread, Path::new(&root_str)).ok()
-        } else {
-            None
-        };
+        let rescanned = matching_root.as_ref().and_then(|r| {
+            scan_folders_with_status(&db_path_thread, Path::new(r)).ok()
+        });
 
         let _ = ui_done.upgrade_in_event_loop(move |ui| {
             ui.set_symlinks_is_busy(false);
@@ -397,18 +588,18 @@ fn spawn_move_and_link(ui: &AppWindow, db_path: &Path, src: PathBuf, dst: PathBu
                     ui.set_symlinks_status_banner(format!("Move & Link failed: {err}").into());
                 }
             }
-            if let Some(items) = rescanned {
-                ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
+            if let (Some(root_p), Some(items)) = (matching_root, rescanned) {
+                merge_root_scan_results(&ui, &root_p, items);
             }
             if let Ok(db) = Db::open(&db_path_thread) {
-                refresh_overview(&ui, &db);
+                refresh_custom_links(&ui, &db);
             }
         });
     });
 }
 
 fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String) {
-    let root_str = ui.get_symlinks_root_path().to_string();
+    let matching_root = find_matching_root_for_path(ui, Path::new(&path_str));
     ui.set_symlinks_is_busy(true);
     ui.set_symlinks_status_banner(format!("Restoring {path_str} and adding to whitelist...").into());
 
@@ -417,15 +608,19 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
     std::thread::spawn(move || {
         let outcome = (|| -> Result<Option<i64>, String> {
             let db = Db::open(&db_path_thread).map_err(|e| e.to_string())?;
-            engine::restore_and_whitelist(&db, Path::new(&path_str), "Restored & whitelisted from UI")
-                .map_err(|e| e.to_string())
+            let res = engine::restore_and_whitelist(
+                &db,
+                Path::new(&path_str),
+                "Restored & whitelisted from UI",
+            )
+            .map_err(|e| e.to_string())?;
+            let _ = db.remove_custom_redirect(&path_str);
+            Ok(res)
         })();
 
-        let rescanned = if !root_str.is_empty() {
-            scan_folders_with_status(&db_path_thread, Path::new(&root_str)).ok()
-        } else {
-            None
-        };
+        let rescanned = matching_root.as_ref().and_then(|r| {
+            scan_folders_with_status(&db_path_thread, Path::new(r)).ok()
+        });
 
         let _ = ui_done.upgrade_in_event_loop(move |ui| {
             ui.set_symlinks_is_busy(false);
@@ -446,84 +641,128 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
                     );
                 }
             }
-            if let Some(items) = rescanned {
-                ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
+            if let (Some(root_p), Some(items)) = (matching_root, rescanned) {
+                merge_root_scan_results(&ui, &root_p, items);
             }
             if let Ok(db) = Db::open(&db_path_thread) {
-                refresh_overview(&ui, &db);
+                refresh_custom_links(&ui, &db);
             }
         });
     });
 }
 
-fn update_symlink_whitelist_row(ui: &AppWindow, db: &Db, path_str: &str, new_wl: bool) {
-    let model = ui.get_symlinks_folders();
-    let mut updated: Vec<SymlinkFolderItem> = Vec::with_capacity(model.row_count());
-    for i in 0..model.row_count() {
-        if let Some(mut item) = model.row_data(i) {
-            if item.path.as_str() == path_str {
+fn update_whitelist_items(
+    items: impl Iterator<Item = SymlinkFolderItem>,
+    path_str: &str,
+    new_wl: bool,
+) -> Vec<SymlinkFolderItem> {
+    items
+        .map(|mut item| {
+            if item.path.as_str().eq_ignore_ascii_case(path_str) {
                 item.is_whitelisted = new_wl;
                 if new_wl {
                     item.status_kind = "whitelisted".into();
                     item.status_text = "Whitelisted".into();
-                } else if !item.is_junction && !item.is_locked {
+                } else if item.is_linked {
+                    item.status_kind = "linked".into();
+                    item.status_text = "Linked".into();
+                } else if !item.is_locked {
                     item.status_kind = "normal".into();
                     item.status_text = "Normal".into();
                 }
             }
-            updated.push(item);
-        }
-    }
-    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
-    refresh_overview(ui, db);
+            item
+        })
+        .collect()
 }
 
-fn spawn_undo(ui: &AppWindow, db_path: &Path, tx_id: Option<i64>) {
-    let root_str = ui.get_symlinks_root_path().to_string();
-    ui.set_symlinks_is_busy(true);
-    let pending_msg = match tx_id {
-        Some(id) => format!("Rolling back transaction #{id}..."),
-        None => "Rolling back last transaction...".to_string(),
-    };
-    ui.set_overview_status_message(pending_msg.into());
+fn update_symlink_whitelist_row(ui: &AppWindow, path_str: &str, new_wl: bool) {
+    let model = ui.get_symlinks_folders();
+    let updated = update_whitelist_items(
+        (0..model.row_count()).filter_map(|i| model.row_data(i)),
+        path_str,
+        new_wl,
+    );
+    ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
 
-    let ui_done = ui.as_weak();
-    let db_path_thread = db_path.to_path_buf();
-    std::thread::spawn(move || {
-        let outcome = (|| -> Result<String, String> {
-            let db = Db::open(&db_path_thread).map_err(|e| e.to_string())?;
-            match tx_id {
-                Some(id) => {
-                    engine::undo_tx(&db, id).map_err(|e| e.to_string())?;
-                    Ok(format!("Transaction #{id} rolled back successfully."))
-                }
-                None => {
-                    engine::undo_last_tx(&db).map_err(|e| e.to_string())?;
-                    Ok("Last transaction rolled back successfully.".to_string())
-                }
-            }
-        })();
+    let custom_model = ui.get_symlinks_custom_links();
+    let updated_custom = update_whitelist_items(
+        (0..custom_model.row_count()).filter_map(|i| custom_model.row_data(i)),
+        path_str,
+        new_wl,
+    );
+    ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(updated_custom))));
+}
 
-        let rescanned = if !root_str.is_empty() {
-            scan_folders_with_status(&db_path_thread, Path::new(&root_str)).ok()
-        } else {
-            None
-        };
+pub(crate) fn refresh_symlinks_roots(ui: &AppWindow, db: &Db) {
+    let existing = ui.get_symlinks_roots();
+    let mut prev_state: HashMap<i32, SymlinkRootItem> = HashMap::new();
+    for i in 0..existing.row_count() {
+        if let Some(r) = existing.row_data(i) {
+            prev_state.insert(r.id, r);
+        }
+    }
 
-        let _ = ui_done.upgrade_in_event_loop(move |ui| {
-            ui.set_symlinks_is_busy(false);
-            match outcome {
-                Ok(msg) => ui.set_overview_status_message(msg.into()),
-                Err(err) => ui.set_overview_status_message(format!("Undo failed: {err}").into()),
+    let roots = db.list_watch_roots().unwrap_or_default();
+    let items: Vec<SymlinkRootItem> = roots
+        .into_iter()
+        .map(|r| {
+            let prev = prev_state.get(&(r.id as i32));
+            SymlinkRootItem {
+                id: r.id as i32,
+                path: r.path.into(),
+                expanded: prev.map(|p| p.expanded).unwrap_or(false),
+                is_scanning: prev.map(|p| p.is_scanning).unwrap_or(false),
+                folder_count: prev.map(|p| p.folder_count).unwrap_or(0),
+                linked_count: prev.map(|p| p.linked_count).unwrap_or(0),
+                whitelisted_count: prev.map(|p| p.whitelisted_count).unwrap_or(0),
             }
-            if let Some(items) = rescanned {
-                ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(items))));
+        })
+        .collect();
+    ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(items))));
+}
+
+pub(crate) fn refresh_custom_links(ui: &AppWindow, db: &Db) {
+    let redirects = db.list_custom_redirects().unwrap_or_default();
+    let items: Vec<SymlinkFolderItem> = redirects
+        .into_iter()
+        .map(|cr| {
+            let src = Path::new(&cr.src_path);
+            let name = src
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| cr.src_path.clone());
+            let junction_target = fs::read_junction_target(src).ok().flatten();
+            let is_linked = junction_target.is_some();
+            let is_whitelisted = db.is_whitelisted(&cr.src_path).unwrap_or(false);
+            let target_path = junction_target
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| cr.dst_path.clone());
+
+            let (status_kind, status_text) = if is_linked {
+                ("linked", "Linked")
+            } else if is_whitelisted {
+                ("whitelisted", "Whitelisted")
+            } else {
+                ("normal", "Normal")
+            };
+
+            SymlinkFolderItem {
+                root_path: "".into(),
+                name: name.into(),
+                path: cr.src_path.into(),
+                target_path: target_path.into(),
+                size_text: "—".into(),
+                file_count_text: "Custom Link".into(),
+                status_kind: status_kind.into(),
+                status_text: status_text.into(),
+                is_linked,
+                is_whitelisted,
+                is_locked: false,
             }
-            if let Ok(db) = Db::open(&db_path_thread) {
-                refresh_overview(&ui, &db);
-            }
-        });
-    });
+        })
+        .collect();
+    ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(items))));
 }
 
 pub(crate) fn sync_system_accent(ui: &AppWindow) {
@@ -568,30 +807,34 @@ pub(crate) fn resolve_db_path() -> PathBuf {
     PathBuf::from("symling.db")
 }
 
-pub(crate) fn scan_folders_with_status(db_path: &Path, root: &Path) -> Result<Vec<SymlinkFolderItem>, String> {
+pub(crate) fn scan_folders_with_status(
+    db_path: &Path,
+    root: &Path,
+) -> Result<Vec<SymlinkFolderItem>, String> {
     let db = Db::open(db_path).map_err(|e| e.to_string())?;
     let entries = fs::scan_dir(root).map_err(|e| e.to_string())?;
+    let root_str = root.to_string_lossy().into_owned();
 
     let mut items = Vec::with_capacity(entries.len());
     for entry in entries {
         let path_str = entry.path.to_string_lossy().into_owned();
         let is_whitelisted = db.is_whitelisted(&path_str).unwrap_or(false);
-        let is_junction = entry.is_reparse_point;
+        let is_linked = entry.is_reparse_point;
+        let target_path = entry
+            .target_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
 
-        let locks = if !is_junction && !is_whitelisted {
+        let locks = if !is_linked && !is_whitelisted {
             fs::check_locks(&entry.path).unwrap_or_default()
         } else {
             Vec::new()
         };
         let is_locked = !locks.is_empty();
 
-        let (status_kind, status_text) = if is_junction {
-            let target = entry
-                .target_path
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "unknown".to_string());
-            ("junction", format!("Junction -> {target}"))
+        let (status_kind, status_text) = if is_linked {
+            ("linked", "Linked".to_string())
         } else if is_whitelisted {
             ("whitelisted", "Whitelisted".to_string())
         } else if is_locked {
@@ -601,84 +844,21 @@ pub(crate) fn scan_folders_with_status(db_path: &Path, root: &Path) -> Result<Ve
         };
 
         items.push(SymlinkFolderItem {
+            root_path: root_str.clone().into(),
             name: entry.name.into(),
             path: path_str.into(),
+            target_path: target_path.into(),
             size_text: format_bytes(entry.size_bytes).into(),
             file_count_text: format!("{} files", entry.file_count).into(),
             status_kind: status_kind.into(),
             status_text: status_text.into(),
-            is_junction,
+            is_linked,
             is_whitelisted,
             is_locked,
         });
     }
 
     Ok(items)
-}
-
-pub(crate) fn refresh_overview(ui: &AppWindow, db: &Db) {
-    let moved_count = db.count_committed_tx().unwrap_or(0) as i32;
-    let whitelisted_count = db.list_whitelist().map(|v| v.len() as i32).unwrap_or(0);
-    let can_undo = db.get_last_committed_tx().ok().flatten().is_some();
-
-    let recent_txs: Vec<TxSummaryItem> = db
-        .list_recent_tx(10)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|tx| {
-            let summary = summarize_tx(db, tx.id);
-            let (status_kind, status_text) = match tx.status {
-                tx_status::COMMITTED => ("committed", "Committed"),
-                tx_status::ROLLED_BACK => ("rolled_back", "Rolled Back"),
-                tx_status::FAILED => ("failed", "Failed"),
-                _ => ("pending", "Pending"),
-            };
-            let kind_text = match tx.kind {
-                tx_kind::MOVE_AND_LINK => "Move & Link",
-                tx_kind::MOVE_ONLY => "Move Only",
-                tx_kind::RESTORE_LINK => "Restore Link",
-                tx_kind::AUTO_SORT => "Auto Sort",
-                _ => "Operation",
-            };
-            TxSummaryItem {
-                id: tx.id as i32,
-                timestamp_text: format_unix_ts(tx.ts).into(),
-                kind_text: kind_text.into(),
-                status_text: status_text.into(),
-                status_kind: status_kind.into(),
-                summary_text: summary.into(),
-            }
-        })
-        .collect();
-
-    ui.set_overview_moved_count(moved_count);
-    ui.set_overview_moved_size_text(SharedString::default());
-    ui.set_overview_whitelisted_count(whitelisted_count);
-    ui.set_overview_can_undo(can_undo);
-    ui.set_overview_recent_txs(ModelRc::from(Rc::new(VecModel::from(recent_txs))));
-}
-
-pub(crate) fn summarize_tx(db: &Db, tx_id: i64) -> String {
-    let Ok(ops) = db.get_tx_ops(tx_id) else {
-        return format!("Transaction #{tx_id}");
-    };
-    if let Some(op) = ops.first() {
-        let src = op
-            .src_id
-            .and_then(|id| db.get_path(id).ok().flatten())
-            .unwrap_or_default();
-        let dst = op
-            .dst_id
-            .and_then(|id| db.get_path(id).ok().flatten())
-            .unwrap_or_default();
-        if !src.is_empty() && !dst.is_empty() {
-            return format!("{src} -> {dst}");
-        }
-        if !src.is_empty() {
-            return src;
-        }
-    }
-    format!("Transaction #{tx_id}")
 }
 
 pub(crate) fn format_bytes(bytes: u64) -> String {
@@ -700,26 +880,3 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
         format!("{bytes} B")
     }
 }
-
-pub(crate) fn format_unix_ts(ts: i64) -> String {
-    let secs = ts.max(0);
-    let days = secs / 86_400;
-    let rem = secs % 86_400;
-    let hour = rem / 3_600;
-    let minute = (rem % 3_600) / 60;
-
-    // Howard Hinnant's civil-from-days algorithm (UTC)
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-
-    format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}")
-}
-
