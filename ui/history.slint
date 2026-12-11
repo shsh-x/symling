@@ -168,6 +168,9 @@ component HistoryTxRow inherits Rectangle {
         if root.item.can-undo: Button {
             text: "Undo";
             enabled: !root.busy;
+            height: 32px;
+            vertical-stretch: 0;
+            y: (parent.height - self.height) / 2;
             clicked => { root.undo-clicked(); }
         }
     }
@@ -250,6 +253,9 @@ component HistoryUiRow inherits Rectangle {
         if root.item.can-undo: Button {
             text: "Undo";
             enabled: !root.busy;
+            height: 32px;
+            vertical-stretch: 0;
+            y: (parent.height - self.height) / 2;
             clicked => { root.undo-clicked(); }
         }
     }

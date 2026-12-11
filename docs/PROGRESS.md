@@ -96,7 +96,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
   - `History` tab (gated by `Advanced mode` in `Settings`) with expandable **File Operations** and **UI & Config Changes** categories + co-dependent undo detection
   - `Disks`: per-drive color dots and source-drive dot badges with folder-count tooltips
-- [ ] **4.4e `Symlinks` Explorer Tree, `Installer` Cleanup, Button Sizing & `--demo` Title**
+- [x] **4.4e `Symlinks` Explorer Tree, `Installer` Cleanup, Button Sizing & `--demo` Title**
   - Fix vertically stretched buttons (`height: 32px`) in `PageHeader` and cards; remove all demo banners and display `"Symling (DEMO MODE)"` in titlebar when `--demo` is active
   - `Symlinks`: compact single-line Explorer-style rows (no colored pill badges), `Scan` + `Add custom` in `PageHeader`, hide empty roots by default (`Show empty roots` in `View`), keep roots with `<= 5` folders non-collapsible (configurable in `4.4g`)
   - `Installer`: keep empty roots visible, remove inline root-editing controls (moved to `Settings` in `4.4g`)

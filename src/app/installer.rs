@@ -1,5 +1,5 @@
 use super::core::format_bytes;
-use super::picker::{pick_folder_native, pick_installer_file_native};
+use super::picker::pick_installer_file_native;
 use crate::db::Db;
 use crate::fs;
 use crate::installer;
@@ -172,94 +172,6 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
             })
             .collect();
         ui.set_installer_watch_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
-    });
-
-    // Add watched path via native folder picker
-    let ui_weak = ui.as_weak();
-    let db_p = db_path.clone();
-    ui.on_installer_add_watch_path_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let Some(picked) = pick_folder_native("Select a folder to monitor during installation")
-        else {
-            return;
-        };
-        let Ok(db) = Db::open(&db_p) else {
-            ui.set_installer_status_message("Failed to open database.".into());
-            return;
-        };
-        let mut roots = installer::load_install_watch_roots(&db);
-        if roots
-            .iter()
-            .any(|p| p.to_string_lossy().eq_ignore_ascii_case(&picked))
-        {
-            ui.set_installer_status_message("Path is already in the watched list.".into());
-            return;
-        }
-        roots.push(PathBuf::from(&picked));
-        match installer::save_install_watch_roots(&db, &roots) {
-            Ok(()) => {
-                set_installer_watch_paths_model(&ui, &roots);
-                ui.set_installer_status_message(format!("Added watched path: {picked}").into());
-            }
-            Err(err) => {
-                ui.set_installer_status_message(
-                    format!("Failed to save watched paths: {err}").into(),
-                );
-            }
-        }
-    });
-
-    // Remove watched path
-    let ui_weak = ui.as_weak();
-    let db_p = db_path.clone();
-    ui.on_installer_remove_watch_path_requested(move |idx| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let Ok(db) = Db::open(&db_p) else {
-            ui.set_installer_status_message("Failed to open database.".into());
-            return;
-        };
-        let mut roots = installer::load_install_watch_roots(&db);
-        let Ok(index) = usize::try_from(idx) else {
-            return;
-        };
-        if index >= roots.len() {
-            return;
-        }
-        let removed = roots.remove(index);
-        match installer::save_install_watch_roots(&db, &roots) {
-            Ok(()) => {
-                set_installer_watch_paths_model(&ui, &roots);
-                ui.set_installer_status_message(
-                    format!("Removed watched path: {}", removed.display()).into(),
-                );
-            }
-            Err(err) => {
-                ui.set_installer_status_message(
-                    format!("Failed to save watched paths: {err}").into(),
-                );
-            }
-        }
-    });
-
-    // Reset watched paths to defaults
-    let ui_weak = ui.as_weak();
-    let db_p = db_path.clone();
-    ui.on_installer_reset_defaults_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let Ok(db) = Db::open(&db_p) else {
-            ui.set_installer_status_message("Failed to open database.".into());
-            return;
-        };
-        let defaults = installer::default_install_watch_roots();
-        match installer::save_install_watch_roots(&db, &defaults) {
-            Ok(()) => {
-                set_installer_watch_paths_model(&ui, &defaults);
-                ui.set_installer_status_message("Reset watched paths to Windows defaults.".into());
-            }
-            Err(err) => {
-                ui.set_installer_status_message(format!("Failed to reset defaults: {err}").into());
-            }
-        }
     });
 
     // Launch installer via native .exe/.msi picker and start watching

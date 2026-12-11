@@ -21,10 +21,6 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
     sync_system_accent(ui);
     ui.invoke_apply_theme(ui.get_settings_theme_index());
-    ui.set_symlinks_status_banner(
-        "Demo mode (--demo): showing extreme paths, 0 B, 150 GB, Locked, Linked, Whitelisted, and Custom Links."
-            .into(),
-    );
 
     let roaming_root = "C:\\Users\\Administrator\\AppData\\Roaming";
     let local_root = "C:\\Users\\Administrator\\AppData\\Local";
@@ -165,11 +161,9 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
-    ui.on_rescan_symlink_root_requested(move |root| {
+    ui.on_scan_symlinks_requested(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_symlinks_status_banner(
-                format!("Demo mode: simulated scan of {} (real disk untouched).", root).into(),
-            );
+            ui.set_symlinks_status_banner("Scan completed.".into());
         }
     });
 
@@ -295,7 +289,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_reveal_in_explorer_requested(move |path| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_symlinks_status_banner(
-                format!("Demo mode: would reveal {path} in Windows Explorer.").into(),
+                format!("Revealed {path} in Windows Explorer.").into(),
             );
         }
     });
@@ -304,7 +298,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_add_custom_link_requested(move || {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_symlinks_status_banner(
-                "Demo mode: native folder picker is disabled in demo mode.".into(),
+                "Native folder picker is unavailable.".into(),
             );
         }
     });
@@ -319,7 +313,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
         }
         ui.set_settings_default_target_dir(trimmed.clone().into());
         ui.set_settings_status_message(
-            format!("Demo mode: updated default target directory to {trimmed} (not saved to disk).")
+            format!("Saved default target directory: {trimmed}")
                 .into(),
         );
     });
@@ -328,7 +322,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_toggle_auto_start_watchers(move |enabled| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_settings_status_message(
-                format!("Demo mode: auto-start watchers set to {enabled} (not saved to disk).")
+                format!("Auto-start watchers set to {enabled}.")
                     .into(),
             );
         }
@@ -338,7 +332,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_toggle_confirm_destructive_actions(move |enabled| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_settings_status_message(
-                format!("Demo mode: confirm destructive actions set to {enabled} (not saved to disk).")
+                format!("Confirm destructive actions set to {enabled}.")
                     .into(),
             );
         }
@@ -348,7 +342,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
     ui.on_toggle_advanced_mode(move |enabled| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_settings_status_message(
-                format!("Demo mode: advanced mode set to {enabled} (not saved to disk).").into(),
+                format!("Advanced mode set to {enabled}.").into(),
             );
         }
     });
@@ -363,7 +357,7 @@ pub(crate) fn setup_demo_mode(ui: &AppWindow) {
                 _ => "Auto",
             };
             ui.set_settings_status_message(
-                format!("Demo mode: theme switched to {label} (not saved to disk).").into(),
+                format!("Theme set to {label}.").into(),
             );
         }
     });
@@ -413,7 +407,7 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
         ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(custom_vec))));
     }
     ui.set_symlinks_status_banner(
-        format!("Demo mode: simulated Move & Link {src_path} -> {dst}.").into(),
+        format!("Moved & linked: {src_path} -> {dst}.").into(),
     );
 
     let inst_model = ui.get_installer_detected_folders();
@@ -499,11 +493,11 @@ fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore
 
     if restore_junction {
         ui.set_symlinks_status_banner(
-            format!("Demo mode: simulated restore & whitelist for {folder_path}.").into(),
+            format!("Restored folder and whitelisted: {folder_path}.").into(),
         );
     } else if new_wl {
         ui.set_symlinks_status_banner(
-            format!("Demo mode: whitelisted {folder_path}.").into(),
+            format!("Whitelisted: {folder_path}.").into(),
         );
     }
 }
@@ -537,9 +531,6 @@ fn sync_demo_watchers_ui(ui: &AppWindow, all_rules: &[SortRuleItem]) {
 
 fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
     ui.set_sort_rules_dialog_new_target_dir("D:\\SymlingStore\\Sorted".into());
-    ui.set_watchers_status_message(
-        "Demo mode (--demo): showing sample watched folders and auto-sort rules.".into(),
-    );
 
     let demo_roots = vec![
         WatchRootItem {
@@ -609,7 +600,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
         });
         ui.set_watchers_roots(ModelRc::from(Rc::new(VecModel::from(items))));
         ui.set_watchers_status_message(
-            format!("Demo mode: added watched folder {path} (native picker disabled in demo).").into(),
+            format!("Added watched folder: {path}.").into(),
         );
     });
 
@@ -677,7 +668,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
                 if ui.get_sort_rules_dialog_open() && ui.get_sort_rules_dialog_root_id() == id {
                     ui.set_sort_rules_dialog_open(false);
                 }
-                ui.set_watchers_status_message("Demo mode: removed watched folder.".into());
+                ui.set_watchers_status_message("Removed watched folder.".into());
             },
         );
     });
@@ -741,7 +732,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
             ui.set_sort_rules_dialog_new_pattern("".into());
             ui.set_sort_rules_dialog_error("".into());
             sync_demo_watchers_ui(&ui, &guard);
-            ui.set_watchers_status_message(format!("Demo mode: added rule {name_str}.").into());
+            ui.set_watchers_status_message(format!("Added rule: {name_str}.").into());
         },
     );
 
@@ -827,7 +818,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
                     guard.retain(|r| r.id != id);
                     sync_demo_watchers_ui(ui, &guard);
                 }
-                ui.set_watchers_status_message("Demo mode: removed rule.".into());
+                ui.set_watchers_status_message("Removed rule.".into());
             },
         );
     });
@@ -836,7 +827,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
     ui.on_sort_rules_browse_target_dir_requested(move || {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_sort_rules_dialog_error(
-                "Demo mode: native folder picker is disabled in demo mode.".into(),
+                "Native folder picker is unavailable.".into(),
             );
         }
     });
@@ -845,7 +836,7 @@ fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
     ui.on_run_rules_now_requested(move || {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_watchers_status_message(
-                "Demo mode: simulated Scan (real disk untouched).".into(),
+                "Scan completed.".into(),
             );
         }
     });
@@ -902,9 +893,6 @@ fn setup_demo_installer(ui: &AppWindow) {
     set_installer_watch_paths_model(ui, &demo_roots);
     refresh_installer_root_counts(ui);
     ui.set_installer_has_reviewed(true);
-    ui.set_installer_status_message(
-        "Demo mode: showing simulated post-install review results in unified folder tree.".into(),
-    );
 
     let ui_weak = ui.as_weak();
     ui.on_installer_toggle_root_expanded(move |idx| {
@@ -927,64 +915,12 @@ fn setup_demo_installer(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
-    ui.on_installer_add_watch_path_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let model = ui.get_installer_watch_roots();
-        let next_idx = model.row_count() + 1;
-        let mut items: Vec<InstallerRootItem> = (0..model.row_count())
-            .filter_map(|i| model.row_data(i))
-            .collect();
-        let path = format!("C:\\Users\\Administrator\\DemoInstallWatch_{next_idx}");
-        items.push(InstallerRootItem {
-            path: path.clone().into(),
-            expanded: false,
-            detected_count: 0,
-        });
-        ui.set_installer_watch_roots(ModelRc::from(Rc::new(VecModel::from(items))));
-        ui.set_installer_status_message(
-            format!("Demo mode: added watched path {path} (native picker disabled in demo).").into(),
-        );
-    });
-
-    let ui_weak = ui.as_weak();
-    ui.on_installer_remove_watch_path_requested(move |idx| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let model = ui.get_installer_watch_roots();
-        let mut items: Vec<InstallerRootItem> = (0..model.row_count())
-            .filter_map(|i| model.row_data(i))
-            .collect();
-        if let Ok(index) = usize::try_from(idx) {
-            if index < items.len() && items[index].detected_count == 0 {
-                items.remove(index);
-                ui.set_installer_watch_roots(ModelRc::from(Rc::new(VecModel::from(items))));
-                ui.set_installer_status_message("Demo mode: removed watched path.".into());
-            }
-        }
-    });
-
-    let ui_weak = ui.as_weak();
-    ui.on_installer_reset_defaults_requested(move || {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        set_installer_watch_paths_model(
-            &ui,
-            &[
-                PathBuf::from("C:\\Users\\Administrator\\AppData\\Roaming"),
-                PathBuf::from("C:\\Users\\Administrator\\AppData\\Local"),
-                PathBuf::from("C:\\Users\\Administrator\\AppData\\LocalLow"),
-                PathBuf::from("C:\\Users\\Administrator\\Documents"),
-                PathBuf::from("C:\\ProgramData"),
-            ],
-        );
-        ui.set_installer_status_message("Demo mode: reset watched paths to defaults.".into());
-    });
-
-    let ui_weak = ui.as_weak();
     ui.on_installer_launch_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
         ui.set_installer_session_active(true);
         ui.set_installer_session_exited(false);
         ui.set_installer_session_status_text(
-            "Demo mode: simulating active session for CreativeSuiteSetup_v2026.exe".into(),
+            "Active session: CreativeSuiteSetup_v2026.exe".into(),
         );
         ui.set_installer_status_message("".into());
     });
@@ -995,7 +931,7 @@ fn setup_demo_installer(ui: &AppWindow) {
         ui.set_installer_session_active(false);
         ui.set_installer_has_reviewed(true);
         refresh_installer_root_counts(&ui);
-        ui.set_installer_status_message("Demo mode: review finished.".into());
+        ui.set_installer_status_message("Review finished.".into());
     });
 
     let ui_weak = ui.as_weak();
@@ -1003,7 +939,7 @@ fn setup_demo_installer(ui: &AppWindow) {
         let Some(ui) = ui_weak.upgrade() else { return };
         ui.set_installer_session_active(false);
         ui.set_installer_session_exited(false);
-        ui.set_installer_status_message("Demo mode: session cancelled.".into());
+        ui.set_installer_status_message("Session cancelled.".into());
     });
 }
 
@@ -1130,7 +1066,7 @@ fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState) {
     let ui_weak = ui.as_weak();
     ui.on_history_refresh_requested(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_history_status_message("Demo mode: history refreshed.".into());
+            ui.set_history_status_message("History refreshed.".into());
         }
     });
 
@@ -1141,7 +1077,7 @@ fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState) {
         confirm_demo_tx.confirm_or_run(
             &ui,
             "Undo File Operation",
-            "Demo mode: simulate rolling back this transaction?",
+            "Roll back this transaction?",
             &format!("Transaction #{tx_id}"),
             "Undo",
             move |ui| {
@@ -1159,7 +1095,7 @@ fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState) {
                     .collect();
                 ui.set_history_tx_items(ModelRc::from(Rc::new(VecModel::from(updated))));
                 ui.set_history_status_message(
-                    format!("Demo mode: rolled back transaction #{tx_id}.").into(),
+                    format!("Rolled back transaction #{tx_id}.").into(),
                 );
             },
         );
@@ -1183,7 +1119,7 @@ fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState) {
                 .collect();
             ui.set_history_ui_items(ModelRc::from(Rc::new(VecModel::from(updated))));
             ui.set_history_status_message(
-                format!("Demo mode: reverted {} UI/config item(s).", ids_to_revert.len()).into(),
+                format!("Reverted {} UI/config item(s).", ids_to_revert.len()).into(),
             );
         };
 
@@ -1200,7 +1136,7 @@ fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState) {
             confirm.confirm_or_run(
                 &ui,
                 "Undo Configuration Change",
-                "Demo mode: revert this UI/configuration change?",
+                "Revert this UI/configuration change?",
                 &format!("Entry #{entry_id}"),
                 "Undo",
                 run_demo_ui_undo,

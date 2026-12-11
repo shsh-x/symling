@@ -24,6 +24,7 @@ component CaptionButton inherits Rectangle {
 export component TitleBar inherits Rectangle {
     in property <bool> is-maximized: false;
     in property <bool> is-active: true;
+    in property <bool> is-demo: false;
     in property <bool> min-hover: false;
     in property <bool> min-pressed: false;
     in property <bool> max-hover: false;
@@ -82,7 +83,7 @@ export component TitleBar inherits Rectangle {
             }
 
             Text {
-                text: "Symling";
+                text: root.is-demo ? "Symling (DEMO MODE)" : "Symling";
                 font-family: Theme.font-text;
                 font-size: 12px;
                 font-weight: 400;

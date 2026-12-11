@@ -38,7 +38,7 @@ component PageHeader inherits Rectangle {
 
         // Right-aligned slot for page action buttons
         HorizontalLayout {
-            spacing: 4px;
+            spacing: 8px;
             alignment: end;
 
             @children
@@ -70,6 +70,7 @@ export component AppWindow inherits Window {
     in-out property <string> symlinks-status-banner: "";
     in-out property <bool> symlinks-show-linked: true;
     in-out property <bool> symlinks-show-whitelisted: true;
+    in-out property <bool> symlinks-show-empty-roots: false;
     in-out property <bool> symlinks-view-flyout-open: false;
     in-out property <[SymlinkRootItem]> symlinks-roots: [];
     in-out property <[SymlinkFolderItem]> symlinks-folders: [];
@@ -103,6 +104,7 @@ export component AppWindow inherits Window {
     in-out property <bool> settings-auto-start-watchers: true;
     in-out property <bool> settings-confirm-destructive-actions: true;
     in-out property <bool> settings-advanced-mode: false;
+    in-out property <bool> settings-collapse-small-roots: false;
     in-out property <int> settings-theme-index: 0;
     in-out property <string> settings-db-path: "";
     in-out property <string> settings-app-version: "";
@@ -162,7 +164,7 @@ export component AppWindow inherits Window {
     callback request-toggle-maximize();
     callback request-close();
     callback toggle-symlink-root-expanded(int);
-    callback rescan-symlink-root-requested(string);
+    callback scan-symlinks-requested();
     callback open-move-dialog-requested(string, bool);
     callback move-dialog-create-subfolder(string);
     callback move-and-link-confirmed(string, string, string, bool);
@@ -190,9 +192,6 @@ export component AppWindow inherits Window {
     callback installer-finish-review-requested();
     callback installer-cancel-session-requested();
     callback installer-toggle-root-expanded(int);
-    callback installer-add-watch-path-requested();
-    callback installer-remove-watch-path-requested(int);
-    callback installer-reset-defaults-requested();
     callback history-undo-tx-requested(int);
     callback history-undo-ui-requested(int);
     callback history-refresh-requested();
@@ -223,6 +222,7 @@ export component AppWindow inherits Window {
         TitleBar {
             is-maximized: root.is-maximized;
             is-active: root.is-active;
+            is-demo: root.symlinks-is-demo;
             min-hover: root.titlebar-min-hover;
             min-pressed: root.titlebar-min-pressed;
             max-hover: root.titlebar-max-hover;
@@ -258,8 +258,33 @@ export component AppWindow inherits Window {
                             : "Settings";
 
                         if nav.active-index == 0: Button {
+                            text: "Scan";
+                            enabled: !root.symlinks-is-busy;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.scan-symlinks-requested();
+                            }
+                        }
+
+                        if nav.active-index == 0: Button {
+                            text: "Add custom";
+                            enabled: !root.symlinks-is-busy;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.add-custom-link-requested();
+                            }
+                        }
+
+                        if nav.active-index == 0: Button {
                             text: "View";
                             icon: @image-url("assets/icons/view.svg");
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.symlinks-view-flyout-open = !root.symlinks-view-flyout-open;
                             }
@@ -268,6 +293,9 @@ export component AppWindow inherits Window {
                         if nav.active-index == 1: Button {
                             text: "Scan";
                             enabled: !root.watchers-is-busy;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.run-rules-now-requested();
                             }
@@ -277,6 +305,9 @@ export component AppWindow inherits Window {
                             text: "Add folder";
                             primary: true;
                             enabled: !root.watchers-is-busy;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.add-watch-root-requested();
                             }
@@ -286,6 +317,9 @@ export component AppWindow inherits Window {
                             text: "Launch installer";
                             primary: true;
                             enabled: !root.installer-is-busy && !root.installer-session-active;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.installer-launch-requested();
                             }
@@ -294,6 +328,9 @@ export component AppWindow inherits Window {
                         if nav.active-index == 5: Button {
                             text: "Refresh";
                             enabled: !root.history-is-busy;
+                            height: 32px;
+                            vertical-stretch: 0;
+                            y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.history-refresh-requested();
                             }
@@ -310,15 +347,15 @@ export component AppWindow inherits Window {
 
                             if nav.active-index == 0: SymlinksView {
                                 is-busy: root.symlinks-is-busy;
-                                is-demo: root.symlinks-is-demo;
                                 status-banner <=> root.symlinks-status-banner;
                                 show-linked: root.symlinks-show-linked;
                                 show-whitelisted: root.symlinks-show-whitelisted;
+                                show-empty-roots: root.symlinks-show-empty-roots;
+                                collapse-small-roots: root.settings-collapse-small-roots;
                                 roots: root.symlinks-roots;
                                 folders: root.symlinks-folders;
                                 custom-links: root.symlinks-custom-links;
                                 toggle-root-expanded(id) => { root.toggle-symlink-root-expanded(id); }
-                                rescan-root-requested(path) => { root.rescan-symlink-root-requested(path); }
                                 open-folder-context-menu(item, ax, ay) => {
                                     root.context-menu-path = item.path;
                                     root.context-menu-is-linked = item.is-linked;
@@ -328,7 +365,6 @@ export component AppWindow inherits Window {
                                     root.context-menu-y = ay;
                                     root.context-menu-open = true;
                                 }
-                                add-custom-link-requested => { root.add-custom-link-requested(); }
                             }
 
                             if nav.active-index == 1: WatchersView {
@@ -353,9 +389,6 @@ export component AppWindow inherits Window {
                                 finish-review-requested => { root.installer-finish-review-requested(); }
                                 cancel-session-requested => { root.installer-cancel-session-requested(); }
                                 toggle-root-expanded(idx) => { root.installer-toggle-root-expanded(idx); }
-                                add-watch-path-requested => { root.installer-add-watch-path-requested(); }
-                                remove-watch-path-requested(idx) => { root.installer-remove-watch-path-requested(idx); }
-                                reset-defaults-requested => { root.installer-reset-defaults-requested(); }
                                 open-folder-context-menu(item, ax, ay) => {
                                     root.context-menu-path = item.path;
                                     root.context-menu-is-linked = item.is-reparse-point;
@@ -448,6 +481,11 @@ export component AppWindow inherits Window {
                 CheckBox {
                     text: "Show Whitelisted";
                     checked <=> root.symlinks-show-whitelisted;
+                }
+
+                CheckBox {
+                    text: "Show empty roots";
+                    checked <=> root.symlinks-show-empty-roots;
                 }
             }
         }

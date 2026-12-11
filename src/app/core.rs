@@ -32,6 +32,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let mut auto_start_watchers = true;
     let mut confirm_destructive = true;
     let mut advanced_mode = false;
+    let mut collapse_small_roots = false;
     let mut theme_index = 0i32;
 
     if let Ok(db) = Db::open(&db_path) {
@@ -58,6 +59,10 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
             advanced_mode =
                 matches!(val.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
         }
+        if let Ok(Some(val)) = db.get_setting("collapse_small_roots") {
+            collapse_small_roots =
+                matches!(val.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+        }
         if let Ok(Some(val)) = db.get_setting("app_theme") {
             theme_index = match val.trim().to_ascii_lowercase().as_str() {
                 "light" => 1,
@@ -70,6 +75,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_auto_start_watchers(auto_start_watchers);
     ui.set_settings_confirm_destructive_actions(confirm_destructive);
     ui.set_settings_advanced_mode(advanced_mode);
+    ui.set_settings_collapse_small_roots(collapse_small_roots);
     ui.set_settings_theme_index(theme_index);
     sync_system_accent(ui);
     ui.invoke_apply_theme(theme_index);
@@ -239,9 +245,21 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
 
     let ui_weak = ui.as_weak();
     let db_p = db_path.to_path_buf();
-    ui.on_rescan_symlink_root_requested(move |root_path| {
+    ui.on_scan_symlinks_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
-        spawn_scan_root(&ui, &db_p, root_path.to_string());
+        let roots = ui.get_symlinks_roots();
+        let paths: Vec<String> = (0..roots.row_count())
+            .filter_map(|i| roots.row_data(i))
+            .filter(|r| !r.is_scanning)
+            .map(|r| r.path.to_string())
+            .collect();
+        if paths.is_empty() {
+            ui.set_symlinks_status_banner("No watched roots configured.".into());
+            return;
+        }
+        for path in paths {
+            spawn_scan_root(&ui, &db_p, path);
+        }
     });
 
     let ui_weak = ui.as_weak();

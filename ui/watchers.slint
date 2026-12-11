@@ -131,6 +131,9 @@ component WatchRootRow inherits Rectangle {
             Button {
                 text: "Rules (" + root.item.rule-count + ")";
                 enabled: !root.busy;
+                height: 32px;
+                vertical-stretch: 0;
+                y: (parent.height - self.height) / 2;
                 clicked => {
                     root.open-rules();
                 }

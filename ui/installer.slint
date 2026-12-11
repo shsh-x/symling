@@ -206,10 +206,8 @@ component DetectedFolderRow inherits Rectangle {
 
 component InstallerRootRow inherits Rectangle {
     in property <InstallerRootItem> root-item;
-    in property <bool> disabled: false;
 
     callback toggle-expand();
-    callback remove-requested();
 
     private property <bool> locked-open: root.root-item.detected-count > 0;
 
@@ -288,41 +286,6 @@ component InstallerRootRow inherits Rectangle {
                 color: Theme.accent;
                 vertical-alignment: center;
             }
-
-            rm-btn := Rectangle {
-                width: 30px;
-                height: 30px;
-                y: (parent.height - self.height) / 2;
-                border-radius: Theme.radius-control;
-                background: (root.disabled || root.locked-open) ? transparent
-                    : rm-touch.pressed ? Theme.subtle-pressed
-                    : rm-touch.has-hover ? Theme.subtle-hover
-                    : transparent;
-                opacity: (root.disabled || root.locked-open) ? 0.35 : 1.0;
-
-                rm-touch := TooltipArea {
-                    width: 100%;
-                    height: 100%;
-                    tooltip-text: root.locked-open
-                        ? "Cannot remove while review items remain"
-                        : "Remove watched path";
-                    enabled: !root.disabled && !root.locked-open;
-                    clicked => {
-                        if !root.disabled && !root.locked-open {
-                            root.remove-requested();
-                        }
-                    }
-                }
-
-                Image {
-                    width: 16px;
-                    height: 16px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: @image-url("assets/icons/delete.svg");
-                    colorize: Theme.text-primary;
-                }
-            }
         }
     }
 }
@@ -340,9 +303,6 @@ export component InstallerView inherits VerticalLayout {
     callback finish-review-requested();
     callback cancel-session-requested();
     callback toggle-root-expanded(int);
-    callback add-watch-path-requested();
-    callback remove-watch-path-requested(int);
-    callback reset-defaults-requested();
     callback open-folder-context-menu(InstallDetectedItem, length, length);
 
     spacing: 14px;
@@ -414,6 +374,9 @@ export component InstallerView inherits VerticalLayout {
                     text: "Finish & Review";
                     primary: true;
                     enabled: !root.is-busy;
+                    height: 32px;
+                    vertical-stretch: 0;
+                    y: (parent.height - self.height) / 2;
                     clicked => {
                         root.finish-review-requested();
                     }
@@ -422,6 +385,9 @@ export component InstallerView inherits VerticalLayout {
                 Button {
                     text: "Cancel";
                     enabled: !root.is-busy;
+                    height: 32px;
+                    vertical-stretch: 0;
+                    y: (parent.height - self.height) / 2;
                     clicked => {
                         root.cancel-session-requested();
                     }
@@ -450,51 +416,23 @@ export component InstallerView inherits VerticalLayout {
     }
 
     // Unified Watched Paths + Review Results Tree
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: space-between;
+    VerticalLayout {
+        spacing: 2px;
 
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 2px;
-
-            Text {
-                text: "Watched Paths (" + root.watch-roots.length + ")";
-                font-family: Theme.font-display;
-                font-size: 14px;
-                font-weight: 600;
-                color: Palette.foreground;
-            }
-
-            Text {
-                text: "Monitored folders during installation. Detected subfolders appear beneath their root for manual Move & Link or Whitelist.";
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
+        Text {
+            text: "Watched Paths (" + root.watch-roots.length + ")";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
         }
 
-        HorizontalLayout {
-            horizontal-stretch: 0;
-            spacing: 8px;
-            alignment: end;
-
-            Button {
-                text: "+ Add folder";
-                enabled: !root.is-busy && !root.session-active;
-                clicked => {
-                    root.add-watch-path-requested();
-                }
-            }
-
-            Button {
-                text: "Reset Defaults";
-                enabled: !root.is-busy && !root.session-active;
-                clicked => {
-                    root.reset-defaults-requested();
-                }
-            }
+        Text {
+            text: "Monitored folders during installation. Detected subfolders appear beneath their root for manual Move & Link or Whitelist.";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
         }
     }
 
@@ -508,7 +446,7 @@ export component InstallerView inherits VerticalLayout {
             padding: 16px;
 
             Text {
-                text: "No watched paths configured. Click + Add folder or Reset Defaults.";
+                text: "No watched paths configured. Configure watched paths in Settings.";
                 font-family: Theme.font-text;
                 font-size: 12.5px;
                 color: Theme.text-secondary;
@@ -522,12 +460,8 @@ export component InstallerView inherits VerticalLayout {
 
         InstallerRootRow {
             root-item: wr;
-            disabled: root.is-busy || root.session-active;
             toggle-expand => {
                 root.toggle-root-expanded(idx);
-            }
-            remove-requested => {
-                root.remove-watch-path-requested(idx);
             }
         }
 

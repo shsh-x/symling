@@ -73,6 +73,9 @@ export component SettingsView inherits VerticalLayout {
                 Button {
                     text: "Save";
                     primary: true;
+                    height: 32px;
+                    vertical-stretch: 0;
+                    y: (parent.height - self.height) / 2;
                     clicked => {
                         root.save-default-target-dir(root.default-target-dir);
                     }
