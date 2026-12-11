@@ -106,8 +106,16 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**
   - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), add `Installer` watched-roots editor, `Allow collapsing roots with < 5 folders`, auto-scan conditions, `Launch on startup` + `Start minimized` (gated by startup), and selective Backup + drive-mapping Restore wizard
   - Fix `Button` (`primary`), `CheckBox`, and `Switch` so they follow `Theme.accent` across `Auto`, `Light`, and `Dark` modes
-- [ ] **4.4h Code Architecture & Readability Refactor**
-  - Senior-level cleanup across `src/app/` and `ui/`: deduplicate `core.rs`/`watchers.rs`/`demo.rs`, split oversized files, align tab/module ordering, and verify `cargo test` + `cargo check`
+- [ ] **4.4h Code Architecture, `docs/UI_GUIDELINES.md` & Shared UI Components**
+  - Refactor/split oversized Rust files (`src/app/core.rs`, `src/app/demo.rs`, `src/db/backup.rs`) and align `ui/navbar.slint` / `ui/app.slint` tab order
+  - Extract shared `ui/components/` (`HeaderButton`, `HeaderToast`, `ModalDialog`, `FolderTree`) and enforce `docs/UI_GUIDELINES.md`
+- [ ] **4.4i Unified `FolderTree`, `HeaderToast`, `ModalDialog` (`Esc`), `Disks` Compact View & App Icon**
+  - Switch `Symlinks` & `Installer` to unified `FolderTree` (even `32px` rows, crisp `folder_linked.svg`), move status banners into animated `HeaderToast`, unify opaque modals with `Esc`, fix `HeaderButton` sizing/transparent secondary buttons
+  - Compact `Disks` layout (drive icon carries color, type next to name, `%` top-right, progress bar under name, rounded `N from X:` badge at bottom-right); remove `Auto-start watchers`; rename themes (`Auto (System)`, `Light (Blue accent)`, `Dark (Blue accent)`); embed multi-size `.ico`
+- [ ] **4.4j Two-Step Rule Builder, Dual-Tier Tooltips & First-Run Setup Wizard**
+  - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
+  - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`
+  - 3-step first-run Setup Wizard (Theme -> Default Storage Root -> Starter folders `Scan & Start`)
 
 ---
 
