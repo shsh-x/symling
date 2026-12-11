@@ -96,10 +96,18 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
   - `History` tab (gated by `Advanced mode` in `Settings`) with expandable **File Operations** and **UI & Config Changes** categories + co-dependent undo detection
   - `Disks`: per-drive color dots and source-drive dot badges with folder-count tooltips
-- [ ] **4.4e `Settings` Reorganization & `Backup & Restore`**
-  - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), including `Launch on startup` + `Start minimized` (gated by startup) and auto-scan conditions, plus selective export and mandatory drive/path mapping wizard on restore
-- [ ] **4.4f Final WinUI 3 Visual Polish & `--demo` Sync**
-  - Align spacing, animations, Light/Dark/Auto themes, `900x600` & maximized layouts, and `--demo` mock data across all redesigned screens
+- [ ] **4.4e `Symlinks` Explorer Tree, `Installer` Cleanup, Button Sizing & `--demo` Title**
+  - Fix vertically stretched buttons (`height: 32px`) in `PageHeader` and cards; remove all demo banners and display `"Symling (DEMO MODE)"` in titlebar when `--demo` is active
+  - `Symlinks`: compact single-line Explorer-style rows (no colored pill badges), `Scan` + `Add custom` in `PageHeader`, hide empty roots by default (`Show empty roots` in `View`), keep roots with `<= 5` folders non-collapsible (configurable in `4.4g`)
+  - `Installer`: keep empty roots visible, remove inline root-editing controls (moved to `Settings` in `4.4g`)
+- [ ] **4.4f `Watchers` Global `Configure rules` & Per-Folder `Rules` Split**
+  - Remove `Scan` from `Watchers` header; add **`Configure rules`** button in `PageHeader` for global rule CRUD (create, rename, edit parameters, delete)
+  - Per-folder **`Rules (N)`** button opens a modal to enable/disable global rules for that folder and reorder priority (`↑`/`↓`) via `watch_root_rules`
+- [ ] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**
+  - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), add `Installer` watched-roots editor, `Allow collapsing roots with < 5 folders`, auto-scan conditions, `Launch on startup` + `Start minimized` (gated by startup), and selective Backup + drive-mapping Restore wizard
+  - Fix `Button` (`primary`), `CheckBox`, and `Switch` so they follow `Theme.accent` across `Auto`, `Light`, and `Dark` modes
+- [ ] **4.4h Code Architecture & Readability Refactor**
+  - Senior-level cleanup across `src/app/` and `ui/`: deduplicate `core.rs`/`watchers.rs`/`demo.rs`, split oversized files, align tab/module ordering, and verify `cargo test` + `cargo check`
 
 ---
 
