@@ -1,0 +1,91 @@
+import { Theme } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
+
+export component HeaderToast inherits Rectangle {
+    in-out property <string> message: "";
+    in property <bool> is-error: false;
+    in property <duration> auto-dismiss-duration: 3500ms;
+    callback dismissed();
+
+    private property <bool> has-message: root.message != "";
+
+    visible: root.has-message;
+    height: 28px;
+    min-width: 0px;
+    max-width: 420px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.is-error
+        ? (Theme.is-dark ? #ff99a455 : #c42b1c44)
+        : Theme.content-border;
+    background: root.is-error
+        ? (Theme.is-dark ? #442726 : #fde7e9)
+        : Theme.card-bg;
+    opacity: root.has-message ? 1.0 : 0.0;
+
+    animate opacity { duration: 150ms; }
+
+    Timer {
+        interval: root.auto-dismiss-duration;
+        running: root.has-message && !root.is-error;
+        triggered => {
+            root.message = "";
+            root.dismissed();
+        }
+    }
+
+    TooltipArea {
+        width: 100%;
+        height: 100%;
+        tooltip-text: root.message;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 6px;
+        alignment: space-between;
+
+        Text {
+            text: root.message;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: root.is-error
+                ? (Theme.is-dark ? #ff99a4 : #c42b1c)
+                : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+            horizontal-stretch: 1;
+        }
+
+        close-btn := Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: close-touch.pressed ? Theme.subtle-pressed
+                : close-touch.has-hover ? Theme.subtle-hover
+                : transparent;
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.message = "";
+                    root.dismissed();
+                }
+            }
+
+            Text {
+                text: "×";
+                font-family: Theme.font-text;
+                font-size: 13px;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

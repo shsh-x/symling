@@ -7,7 +7,7 @@ component NavItem inherits Rectangle {
     in property <bool> expanded: false;
     callback clicked();
 
-    height: 38px;
+    height: 36px;
     border-radius: 4px;
     background: touch.pressed ? Theme.nav-pressed
         : (active ? Theme.nav-active
@@ -35,15 +35,15 @@ component NavItem inherits Rectangle {
         spacing: 14px;
         alignment: start;
 
-        // Icon container (fixed 16px)
+        // Icon container (fixed 20px)
         Rectangle {
-            width: 16px;
-            height: 16px;
+            width: 20px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
 
             Image {
-                width: 16px;
-                height: 16px;
+                width: 20px;
+                height: 20px;
                 source: root.icon-source;
                 colorize: root.active ? Theme.accent : Theme.text-primary;
             }
@@ -113,7 +113,7 @@ export component NavBar inherits Rectangle {
 
             NavItem {
                 label: "Symlinks";
-                icon-source: @image-url("assets/icons/nav_symlinks.svg");
+                icon-source: @image-url("assets/icons/nav_symlinks_20.svg");
                 active: root.active-index == 0;
                 expanded: root.expanded;
                 clicked => { root.active-index = 0; }
@@ -121,7 +121,7 @@ export component NavBar inherits Rectangle {
 
             NavItem {
                 label: "Watchers";
-                icon-source: @image-url("assets/icons/nav_watchers.svg");
+                icon-source: @image-url("assets/icons/nav_watchers_20.svg");
                 active: root.active-index == 1;
                 expanded: root.expanded;
                 clicked => { root.active-index = 1; }
@@ -129,7 +129,7 @@ export component NavBar inherits Rectangle {
 
             NavItem {
                 label: "Installer";
-                icon-source: @image-url("assets/icons/nav_installer.svg");
+                icon-source: @image-url("assets/icons/nav_installer_20.svg");
                 active: root.active-index == 2;
                 expanded: root.expanded;
                 clicked => { root.active-index = 2; }
@@ -137,7 +137,7 @@ export component NavBar inherits Rectangle {
 
             NavItem {
                 label: "Disks";
-                icon-source: @image-url("assets/icons/nav_drives.svg");
+                icon-source: @image-url("assets/icons/nav_drives_20.svg");
                 active: root.active-index == 3;
                 expanded: root.expanded;
                 clicked => { root.active-index = 3; }
@@ -145,20 +145,20 @@ export component NavBar inherits Rectangle {
 
             if root.show-history: NavItem {
                 label: "History";
-                icon-source: @image-url("assets/icons/nav_history.svg");
-                active: root.active-index == 5;
+                icon-source: @image-url("assets/icons/nav_history_20.svg");
+                active: root.active-index == 4;
                 expanded: root.expanded;
-                clicked => { root.active-index = 5; }
+                clicked => { root.active-index = 4; }
             }
         }
 
         // Bottom section: Settings
         NavItem {
             label: "Settings";
-            icon-source: @image-url("assets/icons/nav_settings.svg");
-            active: root.active-index == 4;
+            icon-source: @image-url("assets/icons/nav_settings_20.svg");
+            active: root.active-index == 5;
             expanded: root.expanded;
-            clicked => { root.active-index = 4; }
+            clicked => { root.active-index = 5; }
         }
     }
 }

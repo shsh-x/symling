@@ -106,7 +106,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**
   - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), add `Installer` watched-roots editor, `Allow collapsing roots with < 5 folders`, auto-scan conditions, `Launch on startup` + `Start minimized` (gated by startup), and selective Backup + drive-mapping Restore wizard
   - Fix `Button` (`primary`), `CheckBox`, and `Switch` so they follow `Theme.accent` across `Auto`, `Light`, and `Dark` modes
-- [ ] **4.4h Code Architecture, `docs/UI_GUIDELINES.md` & Shared UI Components**
+- [x] **4.4h Code Architecture, `docs/UI_GUIDELINES.md` & Shared UI Components**
   - Refactor/split oversized Rust files (`src/app/core.rs`, `src/app/demo.rs`, `src/db/backup.rs`) and align `ui/navbar.slint` / `ui/app.slint` tab order
   - Extract shared `ui/components/` (`HeaderButton`, `HeaderToast`, `ModalDialog`, `FolderTree`) and enforce `docs/UI_GUIDELINES.md`
 - [ ] **4.4i Unified `FolderTree`, `HeaderToast`, `ModalDialog` (`Esc`), `Disks` Compact View & App Icon**

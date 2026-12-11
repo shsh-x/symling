@@ -102,9 +102,9 @@ component DetectedFolderRow inherits Rectangle {
                     height: 18px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    source: root.item.is-reparse-point ? @image-url("assets/icons/folder_linked.svg")
-                        : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted.svg")
-                        : @image-url("assets/icons/folder.svg");
+                    source: root.item.is-reparse-point ? @image-url("assets/icons/folder_linked_20.svg")
+                        : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted_20.svg")
+                        : @image-url("assets/icons/folder_20.svg");
                 }
             }
 
@@ -197,7 +197,7 @@ component DetectedFolderRow inherits Rectangle {
                     height: 16px;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    source: @image-url("assets/icons/more_horizontal.svg");
+                    source: @image-url("assets/icons/more_horizontal_16.svg");
                     colorize: Theme.text-primary;
                 }
             }
@@ -246,8 +246,8 @@ component InstallerRootRow inherits Rectangle {
                 height: 14px;
                 y: (parent.height - self.height) / 2;
                 source: (root.root-item.expanded || root.locked-open)
-                    ? @image-url("assets/icons/chevron_down.svg")
-                    : @image-url("assets/icons/chevron_right.svg");
+                    ? @image-url("assets/icons/chevron_down_16.svg")
+                    : @image-url("assets/icons/chevron_right_16.svg");
                 colorize: Theme.text-secondary;
                 opacity: root.locked-open ? 0.5 : 1.0;
             }
@@ -256,7 +256,7 @@ component InstallerRootRow inherits Rectangle {
                 width: 18px;
                 height: 18px;
                 y: (parent.height - self.height) / 2;
-                source: @image-url("assets/icons/folder.svg");
+                source: @image-url("assets/icons/folder_20.svg");
             }
 
             Text {

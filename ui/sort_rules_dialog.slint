@@ -109,7 +109,7 @@ component FolderRuleCard inherits Rectangle {
 
             DialogIconButton {
                 y: (parent.height - self.height) / 2;
-                icon-source: @image-url("assets/icons/arrow_up.svg");
+                icon-source: @image-url("assets/icons/arrow_up_16.svg");
                 tooltip-text: "Move rule up (higher priority)";
                 enabled: !root.busy && root.item.assigned && root.can-move-up;
                 clicked => { root.move-up(); }
@@ -117,7 +117,7 @@ component FolderRuleCard inherits Rectangle {
 
             DialogIconButton {
                 y: (parent.height - self.height) / 2;
-                icon-source: @image-url("assets/icons/arrow_down.svg");
+                icon-source: @image-url("assets/icons/arrow_down_16.svg");
                 tooltip-text: "Move rule down (lower priority)";
                 enabled: !root.busy && root.item.assigned && root.can-move-down;
                 clicked => { root.move-down(); }
@@ -195,7 +195,7 @@ component GlobalRuleCard inherits Rectangle {
 
             DialogIconButton {
                 y: (parent.height - self.height) / 2;
-                icon-source: @image-url("assets/icons/edit.svg");
+                icon-source: @image-url("assets/icons/edit_16.svg");
                 tooltip-text: "Edit rule";
                 enabled: !root.busy;
                 clicked => { root.edit-requested(); }
@@ -203,7 +203,7 @@ component GlobalRuleCard inherits Rectangle {
 
             DialogIconButton {
                 y: (parent.height - self.height) / 2;
-                icon-source: @image-url("assets/icons/delete.svg");
+                icon-source: @image-url("assets/icons/delete_16.svg");
                 tooltip-text: "Delete rule";
                 enabled: !root.busy;
                 clicked => { root.remove-requested(); }

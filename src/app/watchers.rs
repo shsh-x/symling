@@ -1,5 +1,6 @@
 use super::confirm::ConfirmState;
-use super::core::{refresh_disks_summary, refresh_symlinks_roots};
+use super::disks::refresh_disks_summary;
+use super::symlinks::refresh_symlinks_roots;
 use super::history::refresh_history;
 use super::picker::pick_folder_native;
 use crate::db::{action_kind, match_kind, ui_action_kind, watch_mode, Db, SortRule};

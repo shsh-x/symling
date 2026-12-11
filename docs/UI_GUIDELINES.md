@@ -24,7 +24,7 @@ Never reimplement these per page — always import and reuse:
   - `20px Regular` (`20x20`): `nav_symlinks_20.svg`, `nav_watchers_20.svg`, `nav_installer_20.svg`, `nav_drives_20.svg`, `nav_history_20.svg`, `nav_settings_20.svg`, `view_20.svg`.
   - `20px Filled` (`20x20`): `drive_filled_20.svg` for colored drive icons on `Disks` cards.
   - `20px` full-color (`20x20`): `folder_20.svg`, `folder_linked_20.svg`, `folder_whitelisted_20.svg` for `FolderTree`.
-  - `16px Regular` (`16x16`): `delete_16.svg`, `edit_16.svg`, `more_horizontal.svg`, `chevron_right_16.svg`, `chevron_down_16.svg`, `arrow_up_16.svg`, `arrow_down_16.svg`.
+  - `16px Regular` (`16x16`): `delete_16.svg`, `edit_16.svg`, `more_horizontal_16.svg`, `chevron_right_16.svg`, `chevron_down_16.svg`, `arrow_up_16.svg`, `arrow_down_16.svg`.
   - `12px Filled` (`12x12`): `checkmark_12.svg` inside checkboxes so it stays crisp and legible.
   - Never `colorize` full-color `folder*_20.svg` icons.
 - **Keep files small:** split large UI dialogs or Rust glue modules (~200–350 lines max per file); do not duplicate structs/models or helper logic across `src/app/`.

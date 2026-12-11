@@ -1,5 +1,6 @@
 use super::confirm::ConfirmState;
-use super::core::{refresh_custom_links, refresh_disks_summary, refresh_symlinks_roots};
+use super::disks::refresh_disks_summary;
+use super::symlinks::{refresh_custom_links, refresh_symlinks_roots};
 use super::watchers::{refresh_watchers, sync_watcher};
 use crate::db::{tx_kind, tx_status, ui_action_kind, Db};
 use crate::engine::history::{

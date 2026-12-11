@@ -1,0 +1,113 @@
+import { Theme } from "../theme.slint";
+
+export component ModalDialog inherits Rectangle {
+    in-out property <bool> is-open: false;
+    in property <string> title: "";
+    in property <length> dialog-width: 480px;
+    in property <length> dialog-max-height: 620px;
+    callback close-requested();
+
+    visible: root.is-open;
+    width: 100%;
+    height: 100%;
+    background: Theme.overlay-dim;
+
+    changed is-open => {
+        if (self.is-open) {
+            key-scope.focus();
+        }
+    }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.is-open = false;
+                root.close-requested();
+                return accept;
+            }
+            return reject;
+        }
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.is-open = false;
+                root.close-requested();
+            }
+        }
+
+        Rectangle {
+            width: min(root.dialog-width, root.width - 48px);
+            height: min(content-layout.preferred-height, min(root.dialog-max-height, root.height - 48px));
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.flyout-bg;
+            border-color: Theme.flyout-border;
+            border-width: 1px;
+            border-radius: Theme.radius-card;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.is-dark ? #00000090 : #00000038;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            content-layout := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    Text {
+                        text: root.title;
+                        font-family: Theme.font-display;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                    }
+
+                    close-btn := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-control;
+                        background: close-touch.pressed ? Theme.subtle-pressed
+                            : close-touch.has-hover ? Theme.subtle-hover
+                            : transparent;
+
+                        close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.is-open = false;
+                                root.close-requested();
+                            }
+                        }
+
+                        Text {
+                            text: "×";
+                            font-family: Theme.font-text;
+                            font-size: 16px;
+                            color: Theme.text-secondary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                @children
+            }
+        }
+    }
+}

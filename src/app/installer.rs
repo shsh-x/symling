@@ -1,4 +1,4 @@
-use super::core::format_bytes;
+use super::helpers::format_bytes;
 use super::picker::pick_installer_file_native;
 use crate::db::Db;
 use crate::fs;

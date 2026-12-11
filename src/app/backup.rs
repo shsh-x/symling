@@ -1,6 +1,6 @@
-use super::core::{
-    refresh_custom_links, refresh_disks_summary, refresh_settings_from_db, refresh_symlinks_roots,
-};
+use super::disks::refresh_disks_summary;
+use super::settings::refresh_settings_from_db;
+use super::symlinks::{refresh_custom_links, refresh_symlinks_roots};
 use super::history::refresh_history;
 use super::picker::{pick_backup_open_native, pick_backup_save_native, pick_folder_native};
 use super::watchers::{refresh_watchers, sync_watcher};

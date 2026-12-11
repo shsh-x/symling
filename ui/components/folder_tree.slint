@@ -1,0 +1,260 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
+
+export struct FolderTreeRootItem {
+    id: int,
+    path: string,
+    expanded: bool,
+    is-scanning: bool,
+    folder-count: int,
+    summary-text: string,
+}
+
+export struct FolderTreeItem {
+    root-path: string,
+    name: string,
+    path: string,
+    target-path: string,
+    size-text: string,
+    status-text: string,
+    is-linked: bool,
+    is-whitelisted: bool,
+    is-locked: bool,
+}
+
+component TreeFolderRow inherits Rectangle {
+    in property <FolderTreeItem> item;
+    in property <bool> busy: false;
+    callback open-context-menu(length, length);
+
+    height: 32px;
+    background: row-touch.has-hover ? Theme.subtle-hover : transparent;
+    border-radius: Theme.radius-control;
+
+    animate background { duration: 80ms; }
+
+    row-touch := TooltipArea {
+        width: 100%;
+        height: 100%;
+        tooltip-text: root.item.is-linked && root.item.target-path != ""
+            ? (root.item.path + "\n↳ " + root.item.target-path)
+            : (root.item.is-locked ? (root.item.path + "\n" + root.item.status-text) : root.item.path);
+        right-clicked(ax, ay) => {
+            root.open-context-menu(ax, ay);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 8px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 8px;
+            alignment: start;
+
+            Image {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                source: root.item.is-linked ? @image-url("../assets/icons/folder_linked_20.svg")
+                    : root.item.is-whitelisted ? @image-url("../assets/icons/folder_whitelisted_20.svg")
+                    : @image-url("../assets/icons/folder_20.svg");
+            }
+
+            Text {
+                text: root.item.name;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 400;
+                color: root.item.is-whitelisted ? Theme.text-secondary : Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+            }
+
+            if root.item.is-locked: Text {
+                text: "Locked";
+                font-family: Theme.font-text;
+                font-size: 11px;
+                font-weight: 600;
+                color: Theme.is-dark ? #ff99a4 : #c42b1c;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
+
+            Text {
+                text: root.item.size-text;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                min-width: 64px;
+            }
+
+            more-btn := Rectangle {
+                width: 26px;
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-control;
+                background: more-touch.pressed ? Theme.subtle-pressed
+                    : more-touch.has-hover ? Theme.subtle-hover
+                    : transparent;
+
+                more-touch := TouchArea {
+                    clicked => {
+                        root.open-context-menu(
+                            more-btn.absolute-position.x - 170px,
+                            more-btn.absolute-position.y + more-btn.height + 4px
+                        );
+                    }
+                }
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../assets/icons/more_horizontal_16.svg");
+                    colorize: Theme.text-primary;
+                }
+            }
+        }
+    }
+}
+
+component TreeRootRow inherits Rectangle {
+    in property <FolderTreeRootItem> root-item;
+    in property <bool> can-collapse: true;
+    callback toggle-expand();
+
+    height: 32px;
+    background: root-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    animate background { duration: 100ms; }
+
+    root-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            if root.can-collapse {
+                root.toggle-expand();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 8px;
+
+            if root.can-collapse: Image {
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                source: root.root-item.expanded
+                    ? @image-url("../assets/icons/chevron_down_16.svg")
+                    : @image-url("../assets/icons/chevron_right_16.svg");
+                colorize: Theme.text-secondary;
+            }
+
+            Image {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("../assets/icons/folder_20.svg");
+            }
+
+            Text {
+                text: root.root-item.path;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+
+                TooltipArea { tooltip-text: root.root-item.path; }
+            }
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: end;
+
+            Text {
+                text: root.root-item.is-scanning ? "Scanning..." : root.root-item.summary-text;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component FolderTree inherits VerticalLayout {
+    in property <[FolderTreeRootItem]> roots: [];
+    in property <[FolderTreeItem]> items: [];
+    in property <bool> is-busy: false;
+    in property <bool> show-linked: true;
+    in property <bool> show-whitelisted: true;
+    in property <bool> show-empty-roots: false;
+    in property <bool> collapse-small-roots: false;
+
+    callback toggle-root-expanded(int, int);
+    callback open-folder-context-menu(FolderTreeItem, length, length);
+
+    spacing: 2px;
+    alignment: start;
+
+    for r[idx] in root.roots: VerticalLayout {
+        if root.show-empty-roots || r.folder-count > 0 || r.is-scanning: VerticalLayout {
+            spacing: 2px;
+
+            TreeRootRow {
+                root-item: r;
+                can-collapse: root.collapse-small-roots || r.folder-count > 5;
+                toggle-expand => { root.toggle-root-expanded(idx, r.id); }
+            }
+
+            if (!root.collapse-small-roots && r.folder-count <= 5) || r.expanded: VerticalLayout {
+                padding-left: 20px;
+                spacing: 2px;
+
+                for item in root.items: VerticalLayout {
+                    if item.root-path == r.path
+                        && (root.show-linked || !item.is-linked)
+                        && (root.show-whitelisted || !item.is-whitelisted): TreeFolderRow {
+                        item: item;
+                        busy: root.is-busy;
+                        open-context-menu(ax, ay) => {
+                            root.open-folder-context-menu(item, ax, ay);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
