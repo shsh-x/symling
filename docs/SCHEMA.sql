@@ -92,3 +92,21 @@ CREATE TABLE IF NOT EXISTS custom_redirects (
     created_at  INTEGER NOT NULL,
     UNIQUE(src_path_id)
 );
+
+-- 9. UI & configuration change history
+-- action_kind codes:
+--   0 = AddWatchRoot, 1 = RemoveWatchRoot,
+--   2 = AddSortRule,  3 = RemoveSortRule,
+--   4 = AddWhitelist, 5 = RemoveWhitelist,
+--   6 = AddCustomLink, 7 = RemoveCustomLink
+CREATE TABLE IF NOT EXISTS ui_history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          INTEGER NOT NULL,
+    action_kind INTEGER NOT NULL,
+    summary     TEXT NOT NULL,
+    target_path TEXT NOT NULL DEFAULT '',
+    meta        TEXT NOT NULL DEFAULT '',
+    reverted    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_ui_history_ts ON ui_history(id DESC);

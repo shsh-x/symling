@@ -63,6 +63,18 @@ impl ConfirmState {
             on_confirm(ui);
             return;
         }
+        self.confirm_always(ui, title, message, detail, primary_text, on_confirm);
+    }
+
+    pub(crate) fn confirm_always(
+        &self,
+        ui: &AppWindow,
+        title: &str,
+        message: &str,
+        detail: &str,
+        primary_text: &str,
+        on_confirm: impl FnOnce(&AppWindow) + 'static,
+    ) {
         *self.pending.borrow_mut() = Some(PendingConfirm {
             on_primary: Box::new(on_confirm),
             on_secondary: None,

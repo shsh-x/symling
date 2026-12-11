@@ -314,3 +314,37 @@ fn custom_redirects_crud_roundtrip() {
     assert!(!db.remove_custom_redirect(r"C:\Games\LargeMod").unwrap());
     assert!(db.list_custom_redirects().unwrap().is_empty());
 }
+
+#[test]
+fn ui_history_record_list_and_revert() {
+    let db = Db::open_in_memory().unwrap();
+    assert!(db.list_ui_history(10).unwrap().is_empty());
+
+    let id1 = db
+        .record_ui_history(
+            ui_action_kind::ADD_WATCH_ROOT,
+            r"Added watch root C:\Users\Alice\Downloads",
+            r"C:\Users\Alice\Downloads/",
+            "mode=1",
+        )
+        .unwrap();
+    let id2 = db
+        .record_ui_history(
+            ui_action_kind::ADD_SORT_RULE,
+            "Added sort rule: Installers",
+            r"C:\Users\Alice\Downloads",
+            "name=Installers",
+        )
+        .unwrap();
+
+    let list = db.list_ui_history(10).unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, id2);
+    assert_eq!(list[1].id, id1);
+    assert_eq!(list[1].target_path, r"C:\Users\Alice\Downloads");
+    assert!(!list[0].reverted);
+
+    db.mark_ui_history_reverted(id2, true).unwrap();
+    let fetched = db.get_ui_history(id2).unwrap().unwrap();
+    assert!(fetched.reverted);
+}

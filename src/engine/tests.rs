@@ -249,3 +249,82 @@ fn restore_and_whitelist_via_standalone_junction() {
     assert_eq!(fs::read(src.join("root.txt")).unwrap(), b"hello symling");
     assert!(db.is_whitelisted(&src.to_string_lossy()).unwrap());
 }
+
+#[test]
+fn codependent_txs_detect_overlapping_paths_and_undo_newest_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+
+    let src_a = tmp.path().join("src_a");
+    let sub = src_a.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("a.txt"), b"hello").unwrap();
+
+    let dst_b = tmp.path().join("dst_b");
+    let dst_c = tmp.path().join("dst_c");
+
+    // tx1 moves src_a -> dst_b
+    let tx1 = execute_move_and_link(&db, &src_a, &dst_b).unwrap();
+    // tx2 moves dst_b\sub -> dst_c (overlaps with tx1's dst_b)
+    let tx2 = execute_move_and_link(&db, &dst_b.join("sub"), &dst_c).unwrap();
+
+    let plan = super::history::find_codependent_txs(&db, tx1).unwrap();
+    let plan_ids: Vec<i64> = plan.iter().map(|t| t.id).collect();
+    assert_eq!(plan_ids, vec![tx2, tx1]);
+
+    super::history::undo_tx_plan(&db, &plan_ids).unwrap();
+    assert!(src_a.join("sub").join("a.txt").exists());
+    assert!(!dst_b.exists());
+    assert!(!dst_c.exists());
+}
+
+#[test]
+fn codependent_ui_history_watch_root_and_sort_rule() {
+    use crate::db::{action_kind, match_kind, ui_action_kind, watch_mode};
+
+    let db = Db::open_in_memory().unwrap();
+    let root_path = r"C:\Users\Alice\Downloads";
+    let root_id = db.add_watch_root(root_path, watch_mode::ACTIVE_WATCHER).unwrap();
+    let h_root = db
+        .record_ui_history(
+            ui_action_kind::ADD_WATCH_ROOT,
+            "Added watch root",
+            root_path,
+            "mode=1",
+        )
+        .unwrap();
+
+    let rule_id = db
+        .add_sort_rule(
+            "Installers",
+            root_id,
+            10,
+            match_kind::FILE_EXT,
+            "*.exe",
+            r"D:\Store\Installers",
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap();
+    let meta = super::history::encode_meta(&[
+        ("rule_id", &rule_id.to_string()),
+        ("name", "Installers"),
+    ]);
+    let h_rule = db
+        .record_ui_history(
+            ui_action_kind::ADD_SORT_RULE,
+            "Added sort rule: Installers",
+            root_path,
+            &meta,
+        )
+        .unwrap();
+
+    let plan = super::history::find_codependent_ui_history(&db, h_root).unwrap();
+    let ids: Vec<i64> = plan.iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec![h_rule, h_root]);
+
+    super::history::undo_ui_history_plan(&db, &ids).unwrap();
+    assert!(db.list_watch_roots().unwrap().is_empty());
+    assert!(db.list_all_sort_rules().unwrap().is_empty());
+    assert!(db.get_ui_history(h_root).unwrap().unwrap().reverted);
+    assert!(db.get_ui_history(h_rule).unwrap().unwrap().reverted);
+}

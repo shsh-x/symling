@@ -62,6 +62,18 @@ pub mod action_kind {
     pub const MOVE_ONLY: i64 = 1;
 }
 
+/// UI & config history action kind codes matching `docs/SCHEMA.sql`.
+pub mod ui_action_kind {
+    pub const ADD_WATCH_ROOT: i64 = 0;
+    pub const REMOVE_WATCH_ROOT: i64 = 1;
+    pub const ADD_SORT_RULE: i64 = 2;
+    pub const REMOVE_SORT_RULE: i64 = 3;
+    pub const ADD_WHITELIST: i64 = 4;
+    pub const REMOVE_WHITELIST: i64 = 5;
+    pub const ADD_CUSTOM_LINK: i64 = 6;
+    pub const REMOVE_CUSTOM_LINK: i64 = 7;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhitelistEntry {
     pub id: i64,
@@ -122,6 +134,17 @@ pub struct CustomRedirect {
     pub src_path: String,
     pub dst_path: String,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiHistoryEntry {
+    pub id: i64,
+    pub ts: i64,
+    pub action_kind: i64,
+    pub summary: String,
+    pub target_path: String,
+    pub meta: String,
+    pub reverted: bool,
 }
 
 pub struct Db {
@@ -651,6 +674,76 @@ impl Db {
         })?;
         rows.collect()
     }
+
+    /// Records a UI or configuration change in `ui_history`, returning its `id`.
+    pub fn record_ui_history(
+        &self,
+        action_kind: i64,
+        summary: &str,
+        target_path: &str,
+        meta: &str,
+    ) -> Result<i64> {
+        let now = now_unix();
+        let norm_target = if target_path.trim().is_empty() {
+            String::new()
+        } else {
+            normalize_path(target_path)
+        };
+        self.conn.execute(
+            "INSERT INTO ui_history (ts, action_kind, summary, target_path, meta, reverted)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            params![now, action_kind, summary, norm_target, meta],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Lists up to `limit` most recent `ui_history` entries ordered newest-first.
+    pub fn list_ui_history(&self, limit: usize) -> Result<Vec<UiHistoryEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ts, action_kind, summary, target_path, meta, reverted
+             FROM ui_history
+             ORDER BY id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], map_ui_history)?;
+        rows.collect()
+    }
+
+    /// Returns a single `ui_history` entry by `id`, if present.
+    pub fn get_ui_history(&self, id: i64) -> Result<Option<UiHistoryEntry>> {
+        self.conn
+            .query_row(
+                "SELECT id, ts, action_kind, summary, target_path, meta, reverted
+                 FROM ui_history
+                 WHERE id = ?1",
+                params![id],
+                map_ui_history,
+            )
+            .optional()
+    }
+
+    /// Marks a `ui_history` entry as `reverted` (or un-reverted).
+    pub fn mark_ui_history_reverted(&self, id: i64, reverted: bool) -> Result<()> {
+        let flag = if reverted { 1_i64 } else { 0_i64 };
+        self.conn.execute(
+            "UPDATE ui_history SET reverted = ?1 WHERE id = ?2",
+            params![flag, id],
+        )?;
+        Ok(())
+    }
+}
+
+fn map_ui_history(row: &rusqlite::Row<'_>) -> Result<UiHistoryEntry> {
+    let reverted: i64 = row.get(6)?;
+    Ok(UiHistoryEntry {
+        id: row.get(0)?,
+        ts: row.get(1)?,
+        action_kind: row.get(2)?,
+        summary: row.get(3)?,
+        target_path: row.get(4)?,
+        meta: row.get(5)?,
+        reverted: reverted != 0,
+    })
 }
 
 fn map_sort_rule(row: &rusqlite::Row<'_>) -> Result<SortRule> {

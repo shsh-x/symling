@@ -1,18 +1,22 @@
 use super::confirm::ConfirmState;
+use super::history::{bind_history_callbacks, refresh_history};
 use super::installer::bind_installer_callbacks;
 use super::watchers::{bind_watcher_callbacks, refresh_watchers, sync_watcher};
-use crate::db::Db;
+use crate::db::{ui_action_kind, Db};
 use crate::engine;
+use crate::engine::history::encode_meta;
 use crate::fs;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
-use crate::{AppWindow, SymlinkFolderItem, SymlinkRootItem, Theme};
+use crate::{AppWindow, DriveSourceDot, SymlinkFolderItem, SymlinkRootItem, Theme};
 use raw_window_handle::HasWindowHandle;
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::collections::HashMap;
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let db_path = resolve_db_path();
@@ -34,6 +38,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         refresh_symlinks_roots(ui, &db);
         refresh_custom_links(ui, &db);
         refresh_watchers(ui, &db);
+        refresh_history(ui, &db);
+        refresh_disks_summary(ui, &db);
         if let Ok(Some(saved)) = db.get_setting("default_target_dir") {
             let trimmed = saved.trim();
             if !trimmed.is_empty() {
@@ -82,7 +88,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
 
     bind_settings_callbacks(ui, &db_path, Arc::clone(&active_watcher), suppression.clone());
     bind_symlinks_callbacks(ui, &db_path, confirm.clone());
-    bind_watcher_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm);
+    bind_watcher_callbacks(ui, db_path.clone(), active_watcher.clone(), suppression.clone(), confirm.clone());
+    bind_history_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm);
     bind_installer_callbacks(ui, db_path);
 }
 
@@ -166,27 +173,6 @@ fn bind_settings_callbacks(
     });
 
     let ui_weak = ui.as_weak();
-    let db_path_adv = db_path.to_path_buf();
-    ui.on_toggle_advanced_mode(move |enabled| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let val = if enabled { "true" } else { "false" };
-        if let Err(err) =
-            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
-        {
-            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
-        } else {
-            ui.set_settings_status_message(
-                if enabled {
-                    "Advanced mode enabled."
-                } else {
-                    "Advanced mode disabled."
-                }
-                .into(),
-            );
-        }
-    });
-
-    let ui_weak = ui.as_weak();
     let db_path_confirm = db_path.to_path_buf();
     ui.on_toggle_confirm_destructive_actions(move |enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
@@ -201,27 +187,6 @@ fn bind_settings_callbacks(
                     "Confirmation prompts enabled for destructive actions."
                 } else {
                     "Confirmation prompts disabled."
-                }
-                .into(),
-            );
-        }
-    });
-
-    let ui_weak = ui.as_weak();
-    let db_path_adv = db_path.to_path_buf();
-    ui.on_toggle_advanced_mode(move |enabled| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let val = if enabled { "true" } else { "false" };
-        if let Err(err) =
-            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
-        {
-            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
-        } else {
-            ui.set_settings_status_message(
-                if enabled {
-                    "Advanced mode enabled."
-                } else {
-                    "Advanced mode disabled."
                 }
                 .into(),
             );
@@ -269,27 +234,6 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
         ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
         if let Some(path) = scan_path {
             spawn_scan_root(&ui, &db_p, path);
-        }
-    });
-
-    let ui_weak = ui.as_weak();
-    let db_path_adv = db_path.to_path_buf();
-    ui.on_toggle_advanced_mode(move |enabled| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let val = if enabled { "true" } else { "false" };
-        if let Err(err) =
-            Db::open(&db_path_adv).and_then(|db| db.set_setting("advanced_mode", val))
-        {
-            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
-        } else {
-            ui.set_settings_status_message(
-                if enabled {
-                    "Advanced mode enabled."
-                } else {
-                    "Advanced mode disabled."
-                }
-                .into(),
-            );
         }
     });
 
@@ -372,9 +316,26 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
         };
 
         if currently_wl {
+            let prev_entry = db
+                .list_whitelist()
+                .ok()
+                .and_then(|list| list.into_iter().find(|w| w.path.eq_ignore_ascii_case(&path_str)));
             if let Err(err) = db.remove_whitelist(&path_str) {
                 ui.set_symlinks_status_banner(format!("Whitelist update failed: {err}").into());
                 return;
+            }
+            if let Some(entry) = prev_entry {
+                let meta = encode_meta(&[
+                    ("recursive", if entry.recursive { "1" } else { "0" }),
+                    ("reason", &entry.reason),
+                ]);
+                let _ = db.record_ui_history(
+                    ui_action_kind::REMOVE_WHITELIST,
+                    &format!("Removed from whitelist: {path_str}"),
+                    &path_str,
+                    &meta,
+                );
+                refresh_history(&ui, &db);
             }
             update_symlink_whitelist_row(&ui, &path_str, false);
             super::installer::sync_installer_detected_item(&ui, &db, &path_str);
@@ -418,6 +379,14 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
                             );
                             return;
                         }
+                        let meta = encode_meta(&[("recursive", "1"), ("reason", "Whitelisted from UI")]);
+                        let _ = db.record_ui_history(
+                            ui_action_kind::ADD_WHITELIST,
+                            &format!("Whitelisted: {path_only}"),
+                            &path_only,
+                            &meta,
+                        );
+                        refresh_history(ui, &db);
                         update_symlink_whitelist_row(ui, &path_only, true);
                         super::installer::sync_installer_detected_item(ui, &db, &path_only);
                     }
@@ -430,6 +399,14 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
             ui.set_symlinks_status_banner(format!("Whitelist update failed: {err}").into());
             return;
         }
+        let meta = encode_meta(&[("recursive", "1"), ("reason", "Whitelisted from UI")]);
+        let _ = db.record_ui_history(
+            ui_action_kind::ADD_WHITELIST,
+            &format!("Whitelisted: {path_str}"),
+            &path_str,
+            &meta,
+        );
+        refresh_history(&ui, &db);
         update_symlink_whitelist_row(&ui, &path_str, true);
         super::installer::sync_installer_detected_item(&ui, &db, &path_str);
     });
@@ -468,7 +445,16 @@ fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: ConfirmState
                                 format!("Failed to save custom link: {err}").into(),
                             );
                         } else {
+                            let meta = encode_meta(&[("dst_path", &target_str)]);
+                            let _ = db.record_ui_history(
+                                ui_action_kind::ADD_CUSTOM_LINK,
+                                &format!("Added Custom Link: {folder_path} -> {target_str}"),
+                                &folder_path,
+                                &meta,
+                            );
                             refresh_custom_links(&ui, &db);
+                            refresh_history(&ui, &db);
+                            refresh_disks_summary(&ui, &db);
                             ui.set_symlinks_status_banner(
                                 format!("Added Custom Link: {folder_path} -> {target_str}").into(),
                             );
@@ -632,9 +618,15 @@ fn spawn_move_and_link(
             }
             let tx_id = engine::execute_move_and_link(&db, &src, &dst).map_err(|e| e.to_string())?;
             if is_custom_link {
-                let _ = db.add_custom_redirect(
-                    &src.to_string_lossy(),
-                    &dst.to_string_lossy(),
+                let src_s = src.to_string_lossy().into_owned();
+                let dst_s = dst.to_string_lossy().into_owned();
+                let _ = db.add_custom_redirect(&src_s, &dst_s);
+                let meta = encode_meta(&[("dst_path", &dst_s)]);
+                let _ = db.record_ui_history(
+                    ui_action_kind::ADD_CUSTOM_LINK,
+                    &format!("Added Custom Link: {src_s} -> {dst_s}"),
+                    &src_s,
+                    &meta,
                 );
             }
             Ok(tx_id)
@@ -662,6 +654,8 @@ fn spawn_move_and_link(
             }
             if let Ok(db) = Db::open(&db_path_thread) {
                 refresh_custom_links(&ui, &db);
+                refresh_history(&ui, &db);
+                refresh_disks_summary(&ui, &db);
                 super::installer::sync_installer_detected_item(&ui, &db, &src.to_string_lossy());
             }
         });
@@ -685,6 +679,16 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
             )
             .map_err(|e| e.to_string())?;
             let _ = db.remove_custom_redirect(&path_str);
+            let wl_meta = encode_meta(&[
+                ("recursive", "1"),
+                ("reason", "Restored & whitelisted from UI"),
+            ]);
+            let _ = db.record_ui_history(
+                ui_action_kind::ADD_WHITELIST,
+                &format!("Whitelisted: {path_str}"),
+                &path_str,
+                &wl_meta,
+            );
             Ok(res)
         })();
 
@@ -716,6 +720,8 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
             }
             if let Ok(db) = Db::open(&db_path_thread) {
                 refresh_custom_links(&ui, &db);
+                refresh_history(&ui, &db);
+                refresh_disks_summary(&ui, &db);
                 super::installer::sync_installer_detected_item(&ui, &db, &path_str);
             }
         });
@@ -950,4 +956,135 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+/// Returns a deterministic Fluent-friendly color dot for a Windows drive letter (`C:`, `D:`, etc.).
+pub(crate) fn drive_color_for_letter(letter: &str) -> Color {
+    const PALETTE: &[(u8, u8, u8)] = &[
+        (0x00, 0x78, 0xD4), // C: Fluent Blue
+        (0x10, 0x7C, 0x10), // D: Fluent Green
+        (0x87, 0x64, 0xB8), // E: Fluent Purple
+        (0xCA, 0x50, 0x10), // F: Fluent Orange
+        (0x00, 0xB7, 0xC3), // G: Fluent Teal
+        (0xE3, 0x00, 0x8C), // H: Fluent Magenta
+        (0xFF, 0xB9, 0x00), // I: Fluent Gold
+        (0xD1, 0x34, 0x38), // J: Fluent Red
+    ];
+    let ch = letter
+        .trim()
+        .chars()
+        .next()
+        .map(|c| c.to_ascii_uppercase())
+        .unwrap_or('C');
+    let idx = if ('C'..='Z').contains(&ch) {
+        (ch as usize - 'C' as usize) % PALETTE.len()
+    } else {
+        (ch as usize) % PALETTE.len()
+    };
+    let (r, g, b) = PALETTE[idx];
+    Color::from_rgb_u8(r, g, b)
+}
+
+fn extract_drive_letter(path: &str) -> Option<String> {
+    let trimmed = path.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        Some(format!("{}:", (bytes[0] as char).to_ascii_uppercase()))
+    } else {
+        None
+    }
+}
+
+/// Counts active linked folders across `watch_roots` and `custom_redirects` and
+/// updates each `DiskInfo` card's `source_dots` with per-source-drive counts.
+pub(crate) fn refresh_disks_summary(ui: &AppWindow, db: &Db) {
+    // Map: dst_drive -> (src_drive -> count)
+    let mut counts: HashMap<String, BTreeMap<String, usize>> = HashMap::new();
+    let mut seen_srcs: HashSet<String> = HashSet::new();
+
+    if let Ok(roots) = db.list_watch_roots() {
+        for root in roots {
+            let Ok(entries) = std::fs::read_dir(&root.path) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&p) else {
+                    continue;
+                };
+                if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+                    continue;
+                }
+                let src_str = p.to_string_lossy().into_owned();
+                let key = src_str.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+                if !seen_srcs.insert(key) {
+                    continue;
+                }
+                if let Ok(Some(target)) = fs::read_junction_target(&p) {
+                    if let (Some(src_drv), Some(dst_drv)) = (
+                        extract_drive_letter(&src_str),
+                        extract_drive_letter(&target.to_string_lossy()),
+                    ) {
+                        *counts
+                            .entry(dst_drv)
+                            .or_default()
+                            .entry(src_drv)
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(redirects) = db.list_custom_redirects() {
+        for cr in redirects {
+            let key = cr
+                .src_path
+                .trim_end_matches(['\\', '/'])
+                .to_ascii_lowercase();
+            if !seen_srcs.insert(key) {
+                continue;
+            }
+            let p = Path::new(&cr.src_path);
+            if let Ok(Some(target)) = fs::read_junction_target(p) {
+                if let (Some(src_drv), Some(dst_drv)) = (
+                    extract_drive_letter(&cr.src_path),
+                    extract_drive_letter(&target.to_string_lossy()),
+                ) {
+                    *counts
+                        .entry(dst_drv)
+                        .or_default()
+                        .entry(src_drv)
+                        .or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    let model = ui.get_disks();
+    let mut updated = Vec::with_capacity(model.row_count());
+    for i in 0..model.row_count() {
+        if let Some(mut d) = model.row_data(i) {
+            let dst_key = d.letter.as_str().trim_end_matches('\\').to_ascii_uppercase();
+            d.drive_color = drive_color_for_letter(&dst_key);
+            let dots: Vec<DriveSourceDot> = counts
+                .get(&dst_key)
+                .map(|src_map| {
+                    src_map
+                        .iter()
+                        .map(|(src_drv, &count)| {
+                            let noun = if count == 1 { "folder" } else { "folders" };
+                            DriveSourceDot {
+                                color: drive_color_for_letter(src_drv),
+                                tooltip: format!("{count} {noun} moved from {src_drv}").into(),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            d.source_dots = ModelRc::from(Rc::new(VecModel::from(dots)));
+            updated.push(d);
+        }
+    }
+    ui.set_disks(ModelRc::from(Rc::new(VecModel::from(updated))));
 }

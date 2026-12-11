@@ -93,7 +93,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4c `Watchers` & `Installer` Redesign**
   - `Watchers`: `Scan` and `Add folder` in `PageHeader` (native picker), compact cards (left switch, path, `Auto` checkbox, trash icon), and modal `SortRulesDialog` with `↑`/`↓` card reordering
   - `Installer`: `Launch installer` in `PageHeader`, unified `Watched paths + Review results` tree (non-collapsible when items found), manual `Move & Link...` / `Whitelist` only
-- [ ] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
+- [x] **4.4d `History` (Advanced Mode) & `Disks` Color Tags**
   - `History` tab (gated by `Advanced mode` in `Settings`) with expandable **File Operations** and **UI & Config Changes** categories + co-dependent undo detection
   - `Disks`: per-drive color dots and source-drive dot badges with folder-count tooltips
 - [ ] **4.4e `Settings` Reorganization & `Backup & Restore`**

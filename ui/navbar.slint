@@ -64,6 +64,7 @@ component NavItem inherits Rectangle {
 export component NavBar inherits Rectangle {
     in-out property <bool> expanded: false;
     in-out property <int> active-index: 0;
+    in property <bool> show-history: false;
 
     width: expanded ? 220px : 48px;
     background: transparent;
@@ -140,6 +141,14 @@ export component NavBar inherits Rectangle {
                 active: root.active-index == 3;
                 expanded: root.expanded;
                 clicked => { root.active-index = 3; }
+            }
+
+            if root.show-history: NavItem {
+                label: "History";
+                icon-source: @image-url("assets/icons/nav_history.svg");
+                active: root.active-index == 5;
+                expanded: root.expanded;
+                clicked => { root.active-index = 5; }
             }
         }
 

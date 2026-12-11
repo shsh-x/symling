@@ -29,17 +29,22 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let disk_items: Vec<DiskInfo> = disk_entries
         .into_iter()
-        .map(|d| DiskInfo {
-            letter: d.letter.into(),
-            name: d.name.into(),
-            drive_type: d.drive_type.into(),
-            filesystem: d.filesystem.into(),
-            used_text: d.used_text.into(),
-            total_text: d.total_text.into(),
-            free_text: d.free_text.into(),
-            usage_ratio: d.usage_ratio,
-            usage_percent: d.usage_percent.into(),
-            has_space: d.has_space,
+        .map(|d| {
+            let drive_color = app::drive_color_for_letter(&d.letter);
+            DiskInfo {
+                letter: d.letter.into(),
+                name: d.name.into(),
+                drive_type: d.drive_type.into(),
+                filesystem: d.filesystem.into(),
+                used_text: d.used_text.into(),
+                total_text: d.total_text.into(),
+                free_text: d.free_text.into(),
+                usage_ratio: d.usage_ratio,
+                usage_percent: d.usage_percent.into(),
+                has_space: d.has_space,
+                drive_color,
+                source_dots: ModelRc::default(),
+            }
         })
         .collect();
     ui.set_disks(ModelRc::from(Rc::new(slint::VecModel::from(disk_items))));

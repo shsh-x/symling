@@ -1,8 +1,10 @@
 use super::confirm::ConfirmState;
-use super::core::refresh_symlinks_roots;
+use super::core::{refresh_disks_summary, refresh_symlinks_roots};
+use super::history::refresh_history;
 use super::picker::pick_folder_native;
-use crate::db::{action_kind, match_kind, watch_mode, Db};
+use crate::db::{action_kind, match_kind, ui_action_kind, watch_mode, Db};
 use crate::engine;
+use crate::engine::history::encode_meta;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
 use crate::{AppWindow, SortRuleItem, WatchRootItem};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -40,7 +42,16 @@ pub(crate) fn bind_watcher_callbacks(
             ui.set_watchers_status_message(format!("Failed to add watched folder: {err}").into());
             return;
         }
+        let meta = encode_meta(&[("mode", &mode.to_string()), ("enabled", "1")]);
+        let _ = db.record_ui_history(
+            ui_action_kind::ADD_WATCH_ROOT,
+            &format!("Added watched folder: {picked}"),
+            &picked,
+            &meta,
+        );
         refresh_watchers(&ui, &db);
+        refresh_history(&ui, &db);
+        refresh_disks_summary(&ui, &db);
         if let Err(err) = sync_watcher(&db_p, &watcher_ref, &sup_ref, ui.as_weak()) {
             ui.set_watchers_status_message(format!("Folder added, watcher warning: {err}").into());
         } else {
@@ -128,16 +139,34 @@ pub(crate) fn bind_watcher_callbacks(
                     ui.set_watchers_status_message("Failed to open database.".into());
                     return;
                 };
+                let prev_root = db
+                    .list_watch_roots()
+                    .ok()
+                    .and_then(|roots| roots.into_iter().find(|r| r.id == id as i64));
                 if let Err(err) = db.remove_watch_root(id as i64) {
                     ui.set_watchers_status_message(
                         format!("Failed to remove watched folder: {err}").into(),
                     );
                     return;
                 }
+                if let Some(wr) = prev_root {
+                    let meta = encode_meta(&[
+                        ("mode", &wr.mode.to_string()),
+                        ("enabled", if wr.enabled { "1" } else { "0" }),
+                    ]);
+                    let _ = db.record_ui_history(
+                        ui_action_kind::REMOVE_WATCH_ROOT,
+                        &format!("Removed watched folder: {}", wr.path),
+                        &wr.path,
+                        &meta,
+                    );
+                }
                 if ui.get_sort_rules_dialog_open() && ui.get_sort_rules_dialog_root_id() == id {
                     ui.set_sort_rules_dialog_open(false);
                 }
                 refresh_watchers(ui, &db);
+                refresh_history(ui, &db);
+                refresh_disks_summary(ui, &db);
                 if let Err(err) = sync_watcher(&db_run, &watcher_run, &sup_run, ui.as_weak()) {
                     ui.set_watchers_status_message(
                         format!("Removed folder, watcher warning: {err}").into(),
@@ -193,7 +222,7 @@ pub(crate) fn bind_watcher_callbacks(
                 return;
             };
             let priority = db.next_sort_rule_priority(root_id as i64).unwrap_or(10);
-            if let Err(err) = db.add_sort_rule(
+            let rule_id = match db.add_sort_rule(
                 &name_str,
                 root_id as i64,
                 priority,
@@ -202,13 +231,33 @@ pub(crate) fn bind_watcher_callbacks(
                 &target_str,
                 action_k,
             ) {
-                ui.set_sort_rules_dialog_error(format!("Failed to add rule: {err}").into());
-                return;
-            }
+                Ok(id) => id,
+                Err(err) => {
+                    ui.set_sort_rules_dialog_error(format!("Failed to add rule: {err}").into());
+                    return;
+                }
+            };
+            let root_path = db
+                .list_watch_roots()
+                .ok()
+                .and_then(|roots| roots.into_iter().find(|r| r.id == root_id as i64))
+                .map(|r| r.path)
+                .unwrap_or_default();
+            let meta = encode_meta(&[
+                ("rule_id", &rule_id.to_string()),
+                ("name", &name_str),
+            ]);
+            let _ = db.record_ui_history(
+                ui_action_kind::ADD_SORT_RULE,
+                &format!("Added sort rule: {name_str} ({pattern_str} -> {target_str})"),
+                &root_path,
+                &meta,
+            );
             ui.set_sort_rules_dialog_new_name("".into());
             ui.set_sort_rules_dialog_new_pattern("".into());
             ui.set_sort_rules_dialog_error("".into());
             refresh_watchers(&ui, &db);
+            refresh_history(&ui, &db);
             ui.set_watchers_status_message(format!("Added auto-sort rule: {name_str}").into());
         },
     );
@@ -284,11 +333,42 @@ pub(crate) fn bind_watcher_callbacks(
                     ui.set_sort_rules_dialog_error("Failed to open database.".into());
                     return;
                 };
+                let prev_rule = db
+                    .list_all_sort_rules()
+                    .ok()
+                    .and_then(|rules| rules.into_iter().find(|r| r.id == id as i64));
+                let root_path = prev_rule
+                    .as_ref()
+                    .and_then(|r| {
+                        db.list_watch_roots()
+                            .ok()
+                            .and_then(|roots| roots.into_iter().find(|w| w.id == r.root_id))
+                            .map(|w| w.path)
+                    })
+                    .unwrap_or_default();
                 if let Err(err) = db.remove_sort_rule(id as i64) {
                     ui.set_sort_rules_dialog_error(format!("Failed to remove rule: {err}").into());
                     return;
                 }
+                if let Some(r) = prev_rule {
+                    let meta = encode_meta(&[
+                        ("name", &r.name),
+                        ("priority", &r.priority.to_string()),
+                        ("match_kind", &r.match_kind.to_string()),
+                        ("pattern", &r.pattern),
+                        ("target_dir", &r.target_dir),
+                        ("action_kind", &r.action_kind.to_string()),
+                        ("enabled", if r.enabled { "1" } else { "0" }),
+                    ]);
+                    let _ = db.record_ui_history(
+                        ui_action_kind::REMOVE_SORT_RULE,
+                        &format!("Removed sort rule: {} ({} -> {})", r.name, r.pattern, r.target_dir),
+                        &root_path,
+                        &meta,
+                    );
+                }
                 refresh_watchers(ui, &db);
+                refresh_history(ui, &db);
                 ui.set_watchers_status_message("Removed auto-sort rule.".into());
             },
         );

@@ -2,7 +2,8 @@ import { Button, CheckBox, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { NavBar } from "navbar.slint";
-import { DiskInfo, DisksView } from "disks.slint";
+import { DiskInfo, DriveSourceDot, DisksView } from "disks.slint";
+import { HistoryTxItem, HistoryUiItem, HistoryView } from "history.slint";
 import { SymlinkFolderItem, SymlinkRootItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
@@ -13,7 +14,7 @@ import { ConfirmDialog } from "confirm_dialog.slint";
 import { ContextMenu } from "context_menu.slint";
 import { MoveDialog } from "move_dialog.slint";
 
-export { Theme, DiskInfo, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem }
+export { Theme, DiskInfo, DriveSourceDot, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem, HistoryTxItem, HistoryUiItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -141,6 +142,12 @@ export component AppWindow inherits Window {
     in-out property <bool> installer-has-reviewed: false;
     in-out property <string> installer-status-message: "";
 
+    // History state (Advanced mode)
+    in-out property <[HistoryTxItem]> history-tx-items: [];
+    in-out property <[HistoryUiItem]> history-ui-items: [];
+    in-out property <bool> history-is-busy: false;
+    in-out property <string> history-status-message: "";
+
     // ConfirmDialog state
     in-out property <bool> confirm-open: false;
     in-out property <string> confirm-title: "";
@@ -186,9 +193,18 @@ export component AppWindow inherits Window {
     callback installer-add-watch-path-requested();
     callback installer-remove-watch-path-requested(int);
     callback installer-reset-defaults-requested();
+    callback history-undo-tx-requested(int);
+    callback history-undo-ui-requested(int);
+    callback history-refresh-requested();
     callback confirm-primary-clicked();
     callback confirm-secondary-clicked();
     callback confirm-cancel-clicked();
+
+    changed settings-advanced-mode => {
+        if (!self.settings-advanced-mode && nav.active-index == 5) {
+            nav.active-index = 4;
+        }
+    }
 
     title: "Symling";
     no-frame: true;
@@ -220,7 +236,9 @@ export component AppWindow inherits Window {
         }
 
         HorizontalLayout {
-            nav := NavBar {}
+            nav := NavBar {
+                show-history: root.settings-advanced-mode;
+            }
 
             // Elevated content sheet over Mica backdrop
             Rectangle {
@@ -236,6 +254,7 @@ export component AppWindow inherits Window {
                             : nav.active-index == 1 ? "Watchers"
                             : nav.active-index == 2 ? "Install & Watch"
                             : nav.active-index == 3 ? "Disks"
+                            : nav.active-index == 5 ? "History"
                             : "Settings";
 
                         if nav.active-index == 0: Button {
@@ -269,6 +288,14 @@ export component AppWindow inherits Window {
                             enabled: !root.installer-is-busy && !root.installer-session-active;
                             clicked => {
                                 root.installer-launch-requested();
+                            }
+                        }
+
+                        if nav.active-index == 5: Button {
+                            text: "Refresh";
+                            enabled: !root.history-is-busy;
+                            clicked => {
+                                root.history-refresh-requested();
                             }
                         }
                     }
@@ -361,6 +388,15 @@ export component AppWindow inherits Window {
                                     root.apply-theme(idx);
                                     root.theme-changed(idx);
                                 }
+                            }
+
+                            if nav.active-index == 5: HistoryView {
+                                tx-items: root.history-tx-items;
+                                ui-items: root.history-ui-items;
+                                is-busy: root.history-is-busy;
+                                status-message <=> root.history-status-message;
+                                undo-tx-requested(id) => { root.history-undo-tx-requested(id); }
+                                undo-ui-requested(id) => { root.history-undo-ui-requested(id); }
                             }
                         }
                     }

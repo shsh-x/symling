@@ -3,6 +3,7 @@
 use crate::db::{op_code, op_state, tx_kind, tx_status, Db, OpRecord};
 use crate::fs::{check_locks, copy_dir_verified, create_junction, read_junction_target, remove_junction};
 
+pub mod history;
 pub mod rules;
 use std::fmt;
 use std::fs;
