@@ -2,6 +2,7 @@ import { ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
 import { FluentButton } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
+import { ModalDialog } from "components/modal_dialog.slint";
 
 export struct RestoreDriveGroup {
     source-drive: string,
@@ -21,8 +22,7 @@ export struct RestorePathItem {
     drive-valid: bool,
 }
 
-export component RestoreDialog inherits Rectangle {
-    in-out property <bool> is-open: false;
+export component RestoreDialog inherits ModalDialog {
     in property <string> summary-text: "";
     in property <[string]> available-drives: [];
     in property <[RestoreDriveGroup]> drive-groups: [];
@@ -37,58 +37,17 @@ export component RestoreDialog inherits Rectangle {
     callback apply-clicked();
     callback cancel-clicked();
 
-    if root.is-open: Rectangle {
-        width: 100%;
-        height: 100%;
-        background: Theme.overlay-dim;
+    title: "Restore Backup";
+    dialog-width: 680px;
+    close-requested => { root.cancel-clicked(); }
 
-        TouchArea {
-            width: 100%;
-            height: 100%;
-        }
+    Text {
+        text: root.summary-text != "" ? root.summary-text : "Verify and remap drives and root paths before applying.";
+        font-family: Theme.font-text;
+        font-size: 12.5px;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
     }
-
-    if root.is-open: Rectangle {
-        width: 680px;
-        height: min(620px, parent.height - 48px);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        background: Theme.flyout-bg;
-        border-color: Theme.flyout-border;
-        border-width: 1px;
-        border-radius: Theme.radius-card;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.is-dark ? #00000099 : #00000033;
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
-        }
-
-        VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
-
-            VerticalLayout {
-                spacing: 4px;
-
-                Text {
-                    text: "Restore Backup";
-                    font-family: Theme.font-display;
-                    font-size: 16px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                }
-
-                Text {
-                    text: root.summary-text != "" ? root.summary-text : "Verify and remap drives and root paths before applying.";
-                    font-family: Theme.font-text;
-                    font-size: 12.5px;
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                }
-            }
 
             // Drive mapping groups
             if root.drive-groups.length > 0: VerticalLayout {
@@ -288,9 +247,10 @@ export component RestoreDialog inherits Rectangle {
                     text: "Cancel";
                     height: 32px;
                     enabled: !root.is-busy;
-                    clicked => { root.cancel-clicked(); }
+                    clicked => {
+                        root.is-open = false;
+                        root.cancel-clicked();
+                    }
                 }
             }
-        }
-    }
 }

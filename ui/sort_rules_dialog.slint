@@ -3,6 +3,7 @@ import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 import { SortRuleItem } from "watchers.slint";
+import { ModalDialog } from "components/modal_dialog.slint";
 
 component DialogIconButton inherits Rectangle {
     in property <image> icon-source;
@@ -33,8 +34,8 @@ component DialogIconButton inherits Rectangle {
     }
 
     Image {
-        width: 14px;
-        height: 14px;
+        width: 16px;
+        height: 16px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.icon-source;
@@ -212,8 +213,7 @@ component GlobalRuleCard inherits Rectangle {
     }
 }
 
-export component SortRulesDialog inherits Rectangle {
-    in-out property <bool> is-open: false;
+export component SortRulesDialog inherits ModalDialog {
     in-out property <int> root-id: 0;
     in-out property <string> root-path: "";
     in-out property <[SortRuleItem]> rules: [];
@@ -225,62 +225,21 @@ export component SortRulesDialog inherits Rectangle {
     callback toggle-rule-enabled-requested(int, bool);
     callback close-clicked();
 
-    visible: root.is-open;
-    width: 100%;
-    height: 100%;
-    background: Theme.overlay-dim;
+    title: "Folder Auto-Sort Rules";
+    dialog-width: 620px;
+    close-requested => { root.close-clicked(); }
 
-    TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => { root.close-clicked(); }
-    }
+    Text {
+        text: root.root-path;
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: Theme.text-secondary;
+        overflow: elide;
 
-    Rectangle {
-        width: min(620px, max(420px, root.width - 48px));
-        height: min(dialog-layout.preferred-height, root.height - 40px);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.content-bg;
-        border-color: Theme.window-border;
-        border-width: 1px;
-        border-radius: Theme.radius-card;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
+        TooltipArea {
+            tooltip-text: root.root-path;
         }
-
-        dialog-layout := VerticalLayout {
-            padding: 24px;
-            spacing: 12px;
-
-            VerticalLayout {
-                spacing: 2px;
-
-                Text {
-                    text: "Folder Auto-Sort Rules";
-                    font-family: Theme.font-display;
-                    font-size: 18px;
-                    font-weight: 600;
-                    color: Theme.text-primary;
-                }
-
-                Text {
-                    text: root.root-path;
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    overflow: elide;
-
-                    TooltipArea {
-                        tooltip-text: root.root-path;
-                    }
-                }
-            }
+    }
 
             if root.rules.length == 0: Rectangle {
                 background: Palette.alternate-background;
@@ -333,15 +292,15 @@ export component SortRulesDialog inherits Rectangle {
                 FluentButton {
                     text: "Close";
                     height: 32px;
-                    clicked => { root.close-clicked(); }
+                    clicked => {
+                        root.is-open = false;
+                        root.close-clicked();
+                    }
                 }
             }
-        }
-    }
 }
 
-export component GlobalRulesDialog inherits Rectangle {
-    in-out property <bool> is-open: false;
+export component GlobalRulesDialog inherits ModalDialog {
     in-out property <[SortRuleItem]> rules: [];
     in-out property <bool> is-busy: false;
 
@@ -358,60 +317,19 @@ export component GlobalRulesDialog inherits Rectangle {
     callback browse-target-dir-requested();
     callback close-clicked();
 
-    visible: root.is-open;
-    width: 100%;
-    height: 100%;
-    background: Theme.overlay-dim;
+    title: "Global Auto-Sort Rules";
+    dialog-width: 640px;
+    close-requested => { root.close-clicked(); }
 
-    TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => { root.close-clicked(); }
+    Text {
+        text: "Create, edit, or delete reusable rules. Enable and prioritize them per watched folder.";
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
     }
 
-    Rectangle {
-        width: min(640px, max(420px, root.width - 48px));
-        height: min(dialog-layout.preferred-height, root.height - 40px);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.content-bg;
-        border-color: Theme.window-border;
-        border-width: 1px;
-        border-radius: Theme.radius-card;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
-        }
-
-        dialog-layout := VerticalLayout {
-            padding: 24px;
-            spacing: 12px;
-
-            VerticalLayout {
-                spacing: 2px;
-
-                Text {
-                    text: "Global Auto-Sort Rules";
-                    font-family: Theme.font-display;
-                    font-size: 18px;
-                    font-weight: 600;
-                    color: Theme.text-primary;
-                }
-
-                Text {
-                    text: "Create, edit, or delete reusable rules. Enable and prioritize them per watched folder.";
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                }
-            }
-
-            if root.rules.length == 0: Rectangle {
+    if root.rules.length == 0: Rectangle {
                 background: Palette.alternate-background;
                 border-color: Theme.content-border;
                 border-width: 1px;
@@ -576,9 +494,10 @@ export component GlobalRulesDialog inherits Rectangle {
                 FluentButton {
                     text: "Close";
                     height: 32px;
-                    clicked => { root.close-clicked(); }
+                    clicked => {
+                        root.is-open = false;
+                        root.close-clicked();
+                    }
                 }
             }
-        }
-    }
 }

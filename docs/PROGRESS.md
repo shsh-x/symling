@@ -109,9 +109,9 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4h Code Architecture, `docs/UI_GUIDELINES.md` & Shared UI Components**
   - Refactor/split oversized Rust files (`src/app/core.rs`, `src/app/demo.rs`, `src/db/backup.rs`) and align `ui/navbar.slint` / `ui/app.slint` tab order
   - Extract shared `ui/components/` (`HeaderButton`, `HeaderToast`, `ModalDialog`, `FolderTree`) and enforce `docs/UI_GUIDELINES.md`
-- [ ] **4.4i Unified `FolderTree`, `HeaderToast`, `ModalDialog` (`Esc`), `Disks` Compact View & App Icon**
-  - Switch `Symlinks` & `Installer` to unified `FolderTree` (even `32px` rows, crisp `folder_linked.svg`), move status banners into animated `HeaderToast`, unify opaque modals with `Esc`, fix `HeaderButton` sizing/transparent secondary buttons
-  - Compact `Disks` layout (drive icon carries color, type next to name, `%` top-right, progress bar under name, rounded `N from X:` badge at bottom-right); remove `Auto-start watchers`; rename themes (`Auto (System)`, `Light (Blue accent)`, `Dark (Blue accent)`); embed multi-size `.ico`
+- [x] **4.4i Unified `FolderTree`, `HeaderToast`, `ModalDialog` (`Esc`), `Disks` Compact View & App Icon**
+  - Switch `Symlinks` & `Installer` to unified `FolderTree` (even `32px` rows, crisp `folder_linked_20.svg`), move status banners into animated `HeaderToast`, unify opaque modals with `Esc` (including `ContextMenu` and `View` flyout), use `HeaderButton` in `PageHeader`
+  - Compact `Disks` layout (drive icon `drive_filled_20.svg` carries color, type next to name, `%` top-right, progress bar under name, rounded `N from X:` badge at bottom-right); remove `Auto-start watchers` and `Language` row; rename themes (`Auto (System)`, `Light (Blue accent)`, `Dark (Blue accent)`); embed `ui/assets/symling.ico` via `winres` in `build.rs`
 - [ ] **4.4j Two-Step Rule Builder, Dual-Tier Tooltips & First-Run Setup Wizard**
   - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
   - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`

@@ -33,6 +33,7 @@ pub(super) fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState
             has_space: true,
             drive_color: drive_color_for_letter("D:"),
             source_dots: ModelRc::from(Rc::new(VecModel::from(vec![DriveSourceDot {
+                label: "2 from C:".into(),
                 color: drive_color_for_letter("C:"),
                 tooltip: "2 folders moved from C:".into(),
             }]))),
@@ -50,6 +51,7 @@ pub(super) fn setup_demo_disks_and_history(ui: &AppWindow, confirm: ConfirmState
             has_space: true,
             drive_color: drive_color_for_letter("E:"),
             source_dots: ModelRc::from(Rc::new(VecModel::from(vec![DriveSourceDot {
+                label: "1 from C:".into(),
                 color: drive_color_for_letter("C:"),
                 tooltip: "1 folder moved from C:".into(),
             }]))),

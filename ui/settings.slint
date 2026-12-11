@@ -82,7 +82,6 @@ export component SettingsView inherits VerticalLayout {
     in-out property <[string]> installer-watch-roots: [];
 
     // Behavior
-    in-out property <bool> auto-start-watchers: true;
     in-out property <int> auto-scan-mode-index: 0; // 0 = Manual, 1 = On launch, 2 = Periodic
     in-out property <int> auto-scan-interval-index: 1; // 0 = 15m, 1 = 30m, 2 = 1h, 3 = 6h
     in-out property <bool> collapse-small-roots: false;
@@ -101,7 +100,6 @@ export component SettingsView inherits VerticalLayout {
     // About & Status
     in property <string> db-path: "";
     in property <string> app-version: "";
-    in property <string> status-message: "";
 
     callback theme-changed(int);
     callback toggle-advanced-mode(bool);
@@ -112,7 +110,6 @@ export component SettingsView inherits VerticalLayout {
     callback add-installer-watch-root();
     callback remove-installer-watch-root(string);
     callback reset-installer-watch-roots();
-    callback toggle-auto-start-watchers(bool);
     callback auto-scan-changed(int, int);
     callback toggle-collapse-small-roots(bool);
     callback toggle-confirm-destructive-actions(bool);
@@ -123,24 +120,6 @@ export component SettingsView inherits VerticalLayout {
 
     spacing: 16px;
     alignment: start;
-
-    if root.status-message != "": Rectangle {
-        background: Theme.card-bg;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        HorizontalLayout {
-            padding: 10px;
-            Text {
-                text: root.status-message;
-                font-family: Theme.font-text;
-                font-size: 12.5px;
-                color: Theme.text-secondary;
-                wrap: word-wrap;
-            }
-        }
-    }
 
     // 1. General
     SettingsSectionHeader { text: "General"; }
@@ -172,47 +151,12 @@ export component SettingsView inherits VerticalLayout {
             }
 
             ComboBox {
-                model: ["Auto (Windows)", "Light", "Dark"];
+                model: ["Auto (System)", "Light (Blue accent)", "Dark (Blue accent)"];
                 current-index <=> root.theme-index;
-                width: 170px;
+                width: 185px;
                 selected => {
                     root.theme-changed(self.current-index);
                 }
-            }
-        }
-
-        SettingsDivider {}
-
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: space-between;
-
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-
-                Text {
-                    text: "Language";
-                    font-family: Theme.font-text;
-                    font-size: 13.5px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                }
-
-                Text {
-                    text: "English is active. Russian localization is planned for a future release.";
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                }
-            }
-
-            ComboBox {
-                model: ["English"];
-                current-index: 0;
-                enabled: false;
-                width: 170px;
             }
         }
 
@@ -427,8 +371,8 @@ export component SettingsView inherits VerticalLayout {
 
                         Image {
                             source: @image-url("assets/icons/delete_16.svg");
-                            width: 14px;
-                            height: 14px;
+                            width: 16px;
+                            height: 16px;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             colorize: Theme.text-secondary;
@@ -452,15 +396,6 @@ export component SettingsView inherits VerticalLayout {
     SettingsSectionHeader { text: "Behavior"; }
 
     SettingsCard {
-        SettingsToggleRow {
-            title: "Auto-start watchers on launch";
-            description: "Start active folder watchers automatically when Symling launches.";
-            checked <=> root.auto-start-watchers;
-            toggled(val) => { root.toggle-auto-start-watchers(val); }
-        }
-
-        SettingsDivider {}
-
         HorizontalLayout {
             spacing: 12px;
             alignment: space-between;

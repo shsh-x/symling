@@ -1,5 +1,5 @@
 use super::super::confirm::ConfirmState;
-use crate::{AppWindow, InstallDetectedItem, SymlinkFolderItem, SymlinkRootItem};
+use crate::{AppWindow, FolderTreeItem, FolderTreeRootItem};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::path::Path;
 use std::rc::Rc;
@@ -9,101 +9,87 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
     let local_root = "C:\\Users\\Administrator\\AppData\\Local";
 
     let demo_roots = vec![
-        SymlinkRootItem {
+        FolderTreeRootItem {
             id: 1,
             path: roaming_root.into(),
             expanded: true,
             is_scanning: false,
             folder_count: 3,
-            linked_count: 1,
-            whitelisted_count: 0,
+            summary_text: "3 folders · 1 Linked".into(),
         },
-        SymlinkRootItem {
+        FolderTreeRootItem {
             id: 2,
             path: local_root.into(),
             expanded: true,
             is_scanning: false,
             folder_count: 3,
-            linked_count: 1,
-            whitelisted_count: 1,
+            summary_text: "3 folders · 1 Linked".into(),
         },
     ];
     ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(demo_roots))));
 
     let demo_folders = vec![
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: roaming_root.into(),
             name: "SuperLongApplicationVendorNameThatExceedsNormalColumnWidths_EnterpriseEdition_v2026.12_Build99887766".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\SuperLongCompanyName\\ExtremelyNestedSubfolderStructure\\Cache\\Telemetry\\v4\\Profiles\\Default\\LocalStorage\\IndexedDB\\https_app.example.internal_0.indexeddb.leveldb".into(),
             target_path: "".into(),
             size_text: "150.0 GB".into(),
-            file_count_text: "1,428,571 files".into(),
-            status_kind: "normal".into(),
             status_text: "Normal".into(),
             is_linked: false,
             is_whitelisted: false,
             is_locked: false,
         },
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: local_root.into(),
             name: "Google\\Chrome\\User Data".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\Google\\Chrome\\User Data".into(),
             target_path: "".into(),
             size_text: "12.8 GB".into(),
-            file_count_text: "45,102 files".into(),
-            status_kind: "locked".into(),
             status_text: "Locked: chrome.exe, crashpad_handler.exe".into(),
             is_linked: false,
             is_whitelisted: false,
             is_locked: true,
         },
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: local_root.into(),
             name: "NVIDIA".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\NVIDIA".into(),
             target_path: "D:\\SymlingStore\\Local\\NVIDIA".into(),
             size_text: "4.2 GB".into(),
-            file_count_text: "1,240 files".into(),
-            status_kind: "linked".into(),
             status_text: "Linked".into(),
             is_linked: true,
             is_whitelisted: false,
             is_locked: false,
         },
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: local_root.into(),
             name: "1Password".into(),
             path: "C:\\Users\\Administrator\\AppData\\Local\\1Password".into(),
             target_path: "".into(),
             size_text: "248.5 MB".into(),
-            file_count_text: "312 files".into(),
-            status_kind: "whitelisted".into(),
             status_text: "Whitelisted".into(),
             is_linked: false,
             is_whitelisted: true,
             is_locked: false,
         },
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: roaming_root.into(),
             name: "VeryLongJunctionTargetTest_AudioWorkstationPlugins_VST3_Bundle".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\VeryLongJunctionTargetTest_AudioWorkstationPlugins_VST3_Bundle".into(),
             target_path: "E:\\ExternalNVMe\\VeryLongStoreDirectoryName\\AudioWorkstationPlugins\\VST3\\Bundle\\Cache".into(),
             size_text: "0 B".into(),
-            file_count_text: "0 files".into(),
-            status_kind: "linked".into(),
             status_text: "Linked".into(),
             is_linked: true,
             is_whitelisted: false,
             is_locked: false,
         },
-        SymlinkFolderItem {
+        FolderTreeItem {
             root_path: roaming_root.into(),
             name: "EmptyCacheFolder".into(),
             path: "C:\\Users\\Administrator\\AppData\\Roaming\\EmptyCacheFolder".into(),
             target_path: "".into(),
             size_text: "0 B".into(),
-            file_count_text: "0 files".into(),
-            status_kind: "normal".into(),
             status_text: "Normal".into(),
             is_linked: false,
             is_whitelisted: false,
@@ -112,14 +98,12 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
     ];
     ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(demo_folders))));
 
-    let demo_custom_links = vec![SymlinkFolderItem {
+    let demo_custom_links = vec![FolderTreeItem {
         root_path: "".into(),
         name: "LargeModPack".into(),
         path: "C:\\Games\\SkyrimSE\\LargeModPack".into(),
         target_path: "D:\\SymlingStore\\Games\\LargeModPack".into(),
         size_text: "38.4 GB".into(),
-        file_count_text: "Custom Link".into(),
-        status_kind: "linked".into(),
         status_text: "Linked".into(),
         is_linked: true,
         is_whitelisted: false,
@@ -240,7 +224,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             .or_else(|| {
                 (0..inst_model.row_count())
                     .filter_map(|i| inst_model.row_data(i))
-                    .find(|item| item.path == folder_path && item.is_reparse_point)
+                    .find(|item| item.path == folder_path && item.is_linked)
                     .map(|item| item.target_path.to_string())
             });
 
@@ -290,7 +274,6 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
             if item.path.as_str() == src_path {
                 item.is_linked = true;
                 item.target_path = dst.into();
-                item.status_kind = "linked".into();
                 item.status_text = "Linked".into();
             }
             updated.push(item);
@@ -299,21 +282,19 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
     ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(updated))));
     if is_custom_link {
         let custom = ui.get_symlinks_custom_links();
-        let mut custom_vec: Vec<SymlinkFolderItem> = (0..custom.row_count())
+        let mut custom_vec: Vec<FolderTreeItem> = (0..custom.row_count())
             .filter_map(|i| custom.row_data(i))
             .collect();
         let name = Path::new(src_path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| src_path.to_string());
-        custom_vec.push(SymlinkFolderItem {
+        custom_vec.push(FolderTreeItem {
             root_path: "".into(),
             name: name.into(),
             path: src_path.into(),
             target_path: dst.into(),
             size_text: "—".into(),
-            file_count_text: "Custom Link".into(),
-            status_kind: "linked".into(),
             status_text: "Linked".into(),
             is_linked: true,
             is_whitelisted: false,
@@ -324,13 +305,12 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
     ui.set_symlinks_status_banner(format!("Moved & linked: {src_path} -> {dst}.").into());
 
     let inst_model = ui.get_installer_detected_folders();
-    let inst_updated: Vec<InstallDetectedItem> = (0..inst_model.row_count())
+    let inst_updated: Vec<FolderTreeItem> = (0..inst_model.row_count())
         .filter_map(|i| inst_model.row_data(i))
         .map(|mut item| {
             if item.path.as_str() == src_path {
-                item.is_reparse_point = true;
+                item.is_linked = true;
                 item.target_path = dst.into();
-                item.status_kind = "linked".into();
                 item.status_text = "Linked".into();
             }
             item
@@ -340,7 +320,7 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
 }
 
 fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore_junction: bool) {
-    let update_list = |items: Vec<SymlinkFolderItem>| -> Vec<SymlinkFolderItem> {
+    let update_list = |items: Vec<FolderTreeItem>| -> Vec<FolderTreeItem> {
         items
             .into_iter()
             .map(|mut item| {
@@ -351,13 +331,10 @@ fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore
                         item.target_path = "".into();
                     }
                     if new_wl {
-                        item.status_kind = "whitelisted".into();
                         item.status_text = "Whitelisted".into();
                     } else if item.is_linked {
-                        item.status_kind = "linked".into();
                         item.status_text = "Linked".into();
                     } else if !item.is_locked {
-                        item.status_kind = "normal".into();
                         item.status_text = "Normal".into();
                     }
                 }
@@ -367,13 +344,13 @@ fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore
     };
 
     let model = ui.get_symlinks_folders();
-    let folders: Vec<SymlinkFolderItem> = (0..model.row_count())
+    let folders: Vec<FolderTreeItem> = (0..model.row_count())
         .filter_map(|i| model.row_data(i))
         .collect();
     ui.set_symlinks_folders(ModelRc::from(Rc::new(VecModel::from(update_list(folders)))));
 
     let custom = ui.get_symlinks_custom_links();
-    let custom_items: Vec<SymlinkFolderItem> = (0..custom.row_count())
+    let custom_items: Vec<FolderTreeItem> = (0..custom.row_count())
         .filter_map(|i| custom.row_data(i))
         .collect();
     ui.set_symlinks_custom_links(ModelRc::from(Rc::new(VecModel::from(update_list(
@@ -381,23 +358,20 @@ fn apply_demo_whitelist(ui: &AppWindow, folder_path: &str, new_wl: bool, restore
     )))));
 
     let inst_model = ui.get_installer_detected_folders();
-    let inst_updated: Vec<InstallDetectedItem> = (0..inst_model.row_count())
+    let inst_updated: Vec<FolderTreeItem> = (0..inst_model.row_count())
         .filter_map(|i| inst_model.row_data(i))
         .map(|mut item| {
             if item.path.as_str() == folder_path {
                 item.is_whitelisted = new_wl;
                 if restore_junction {
-                    item.is_reparse_point = false;
+                    item.is_linked = false;
                     item.target_path = "".into();
                 }
                 if new_wl {
-                    item.status_kind = "whitelisted".into();
                     item.status_text = "Whitelisted".into();
-                } else if item.is_reparse_point {
-                    item.status_kind = "linked".into();
+                } else if item.is_linked {
                     item.status_text = "Linked".into();
                 } else {
-                    item.status_kind = "normal".into();
                     item.status_text = "Normal".into();
                 }
             }

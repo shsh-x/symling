@@ -3,7 +3,7 @@ use super::picker::pick_installer_file_native;
 use crate::db::Db;
 use crate::fs;
 use crate::installer;
-use crate::{AppWindow, InstallDetectedItem, InstallerRootItem};
+use crate::{AppWindow, FolderTreeItem, FolderTreeRootItem};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,13 +15,14 @@ pub(crate) fn set_installer_watch_paths_model(ui: &AppWindow, roots: &[PathBuf])
     let mut counts: HashMap<String, i32> = HashMap::new();
     for i in 0..detected_model.row_count() {
         if let Some(item) = detected_model.row_data(i) {
-            *counts.entry(item.root.to_string()).or_insert(0) += 1;
+            *counts.entry(item.root_path.to_string()).or_insert(0) += 1;
         }
     }
     let existing = ui.get_installer_watch_roots();
-    let items: Vec<InstallerRootItem> = roots
+    let items: Vec<FolderTreeRootItem> = roots
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(idx, p)| {
             let path_str = p.to_string_lossy().into_owned();
             let detected_count = *counts.get(&path_str).unwrap_or(&0);
             let was_expanded = (0..existing.row_count())
@@ -29,10 +30,18 @@ pub(crate) fn set_installer_watch_paths_model(ui: &AppWindow, roots: &[PathBuf])
                 .find(|r| r.path.as_str().eq_ignore_ascii_case(&path_str))
                 .map(|r| r.expanded)
                 .unwrap_or(false);
-            InstallerRootItem {
+            let summary_text = if detected_count > 0 {
+                format!("{detected_count} detected")
+            } else {
+                String::new()
+            };
+            FolderTreeRootItem {
+                id: idx as i32,
                 path: path_str.into(),
                 expanded: was_expanded || detected_count > 0,
-                detected_count,
+                is_scanning: false,
+                folder_count: detected_count,
+                summary_text: summary_text.into(),
             }
         })
         .collect();
@@ -44,15 +53,20 @@ pub(crate) fn refresh_installer_root_counts(ui: &AppWindow) {
     let mut counts: HashMap<String, i32> = HashMap::new();
     for i in 0..detected_model.row_count() {
         if let Some(item) = detected_model.row_data(i) {
-            *counts.entry(item.root.to_string()).or_insert(0) += 1;
+            *counts.entry(item.root_path.to_string()).or_insert(0) += 1;
         }
     }
     let roots_model = ui.get_installer_watch_roots();
-    let updated: Vec<InstallerRootItem> = (0..roots_model.row_count())
+    let updated: Vec<FolderTreeRootItem> = (0..roots_model.row_count())
         .filter_map(|i| roots_model.row_data(i))
         .map(|mut r| {
             let count = *counts.get(r.path.as_str()).unwrap_or(&0);
-            r.detected_count = count;
+            r.folder_count = count;
+            r.summary_text = if count > 0 {
+                format!("{count} detected").into()
+            } else {
+                "".into()
+            };
             if count > 0 {
                 r.expanded = true;
             }
@@ -64,16 +78,16 @@ pub(crate) fn refresh_installer_root_counts(ui: &AppWindow) {
 
 pub(crate) fn detected_to_ui_items(
     folders: Vec<installer::DetectedFolder>,
-) -> Vec<InstallDetectedItem> {
+) -> Vec<FolderTreeItem> {
     folders
         .into_iter()
         .map(|f| {
-            let (status_kind, status_text) = if f.is_whitelisted {
-                ("whitelisted", "Whitelisted")
+            let status_text = if f.is_whitelisted {
+                "Whitelisted"
             } else if f.is_reparse_point {
-                ("linked", "Linked")
+                "Linked"
             } else {
-                ("normal", "Normal")
+                "Normal"
             };
             let target_path = if f.is_reparse_point {
                 fs::read_junction_target(&f.path)
@@ -84,17 +98,16 @@ pub(crate) fn detected_to_ui_items(
             } else {
                 String::new()
             };
-            InstallDetectedItem {
+            FolderTreeItem {
+                root_path: f.root.to_string_lossy().into_owned().into(),
                 name: f.name.into(),
                 path: f.path.to_string_lossy().into_owned().into(),
-                root: f.root.to_string_lossy().into_owned().into(),
                 target_path: target_path.into(),
                 size_text: format_bytes(f.size_bytes).into(),
-                file_count_text: format!("{} files", f.file_count).into(),
-                status_kind: status_kind.into(),
                 status_text: status_text.into(),
-                is_reparse_point: f.is_reparse_point,
+                is_linked: f.is_reparse_point,
                 is_whitelisted: f.is_whitelisted,
+                is_locked: false,
             }
         })
         .collect()
@@ -113,26 +126,23 @@ pub(crate) fn sync_installer_detected_item(ui: &AppWindow, db: &Db, folder_path:
     let is_linked = target_opt.is_some();
 
     let mut changed = false;
-    let updated: Vec<InstallDetectedItem> = (0..model.row_count())
+    let updated: Vec<FolderTreeItem> = (0..model.row_count())
         .filter_map(|i| model.row_data(i))
         .map(|mut item| {
             if item.path.as_str().eq_ignore_ascii_case(folder_path) {
                 changed = true;
                 item.is_whitelisted = is_wl;
-                item.is_reparse_point = is_linked;
+                item.is_linked = is_linked;
                 item.target_path = target_opt
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_default()
                     .into();
                 if is_wl {
-                    item.status_kind = "whitelisted".into();
                     item.status_text = "Whitelisted".into();
                 } else if is_linked {
-                    item.status_kind = "linked".into();
                     item.status_text = "Linked".into();
                 } else {
-                    item.status_kind = "normal".into();
                     item.status_text = "Normal".into();
                 }
             }
@@ -161,11 +171,11 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
         let Ok(target_idx) = usize::try_from(idx) else {
             return;
         };
-        let updated: Vec<InstallerRootItem> = (0..model.row_count())
+        let updated: Vec<FolderTreeRootItem> = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
             .enumerate()
             .map(|(i, mut r)| {
-                if i == target_idx && r.detected_count == 0 {
+                if i == target_idx && r.folder_count == 0 {
                     r.expanded = !r.expanded;
                 }
                 r

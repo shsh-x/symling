@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
 export struct DriveSourceDot {
+    label: string,
     color: color,
     tooltip: string,
 }
@@ -30,61 +31,53 @@ component DiskCard inherits Rectangle {
     border-width: 1px;
     border-radius: 6px;
 
-    VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
 
-        // Top row: Icon + Name (Letter) + Drive type / FS badge
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: space-between;
+        // Colored drive icon container
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 6px;
+            background: Theme.is-dark ? #ffffff0d : #00000008;
 
+            Image {
+                width: 20px;
+                height: 20px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/drive_filled_20.svg");
+                colorize: root.disk.drive-color;
+            }
+        }
+
+        // Right of icon: Name + Type + %, ProgressIndicator, Free space + source badges
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 6px;
+
+            // Top row: [Drive Name + Drive Type] ... [Usage %]
             HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
+                spacing: 10px;
+                alignment: space-between;
 
-                // Drive icon container
-                Rectangle {
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 6px;
-                    background: Theme.is-dark ? #ffffff0d : #00000008;
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 8px;
+                    alignment: start;
 
-                    Image {
-                        width: 18px;
-                        height: 18px;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        source: @image-url("assets/icons/nav_drives_20.svg");
-                        colorize: Theme.accent;
-                    }
-                }
-
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-
-                        Rectangle {
-                            width: 10px;
-                            height: 10px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 5px;
-                            background: root.disk.drive-color;
-                            border-width: 1px;
-                            border-color: Theme.is-dark ? #ffffff33 : #00000026;
-                        }
-
-                        Text {
-                            text: root.disk.name + " (" + root.disk.letter + ")";
-                            font-family: Theme.font-text;
-                            font-size: 14px;
-                            font-weight: 600;
-                            color: Palette.foreground;
-                        }
+                    Text {
+                        text: root.disk.name + " (" + root.disk.letter + ")";
+                        font-family: Theme.font-text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
 
                     Text {
@@ -94,32 +87,8 @@ component DiskCard inherits Rectangle {
                         font-family: Theme.font-text;
                         font-size: 12px;
                         color: Theme.text-secondary;
-                    }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 10px;
-                alignment: end;
-
-                if root.disk.source-dots.length > 0: HorizontalLayout {
-                    spacing: 6px;
-                    alignment: end;
-
-                    for dot in root.disk.source-dots: Rectangle {
-                        width: 12px;
-                        height: 12px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
-                        background: dot.color;
-                        border-width: 1px;
-                        border-color: Theme.is-dark ? #ffffff40 : #00000030;
-
-                        TooltipArea {
-                            width: 100%;
-                            height: 100%;
-                            tooltip-text: dot.tooltip;
-                        }
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
 
@@ -130,40 +99,65 @@ component DiskCard inherits Rectangle {
                     font-weight: 600;
                     color: Palette.foreground;
                     vertical-alignment: center;
+                    horizontal-stretch: 0;
                 }
             }
-        }
 
-        // Progress bar (WinUI 3 / Fluent ProgressIndicator)
-        if root.disk.has-space: ProgressIndicator {
-            width: 100%;
-            progress: root.disk.usage-ratio;
-        }
-
-        // Bottom row: Used / Total / Free
-        if root.disk.has-space: HorizontalLayout {
-            alignment: space-between;
-
-            Text {
-                text: root.disk.used-text + " used of " + root.disk.total-text;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
+            // Directly below name (to the right of icon): shorter ProgressIndicator
+            if root.disk.has-space: ProgressIndicator {
+                width: 100%;
+                progress: root.disk.usage-ratio;
             }
 
-            Text {
-                text: root.disk.free-text;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.text-secondary;
-            }
-        }
+            // Bottom row: [Free space text] on left + compact rounded-rectangle badges on right
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: space-between;
 
-        if !root.disk.has-space: Text {
-            text: root.disk.free-text;
-            font-family: Theme.font-text;
-            font-size: 12px;
-            color: Theme.text-tertiary;
+                Text {
+                    text: root.disk.free-text;
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: root.disk.has-space ? Theme.text-secondary : Theme.text-tertiary;
+                    vertical-alignment: center;
+
+                    TooltipArea {
+                        tooltip-text: root.disk.has-space
+                            ? (root.disk.used-text + " used of " + root.disk.total-text)
+                            : "";
+                    }
+                }
+
+                if root.disk.source-dots.length > 0: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+
+                    for dot in root.disk.source-dots: Rectangle {
+                        height: 20px;
+                        width: badge-text.preferred-width + 14px;
+                        border-radius: Theme.radius-control;
+                        background: dot.color.transparentize(0.82);
+                        border-width: 1px;
+                        border-color: dot.color.transparentize(0.45);
+
+                        badge-text := Text {
+                            text: dot.label;
+                            font-family: Theme.font-text;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TooltipArea {
+                            width: 100%;
+                            height: 100%;
+                            tooltip-text: dot.tooltip;
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -171,7 +165,7 @@ component DiskCard inherits Rectangle {
 export component DisksView inherits VerticalLayout {
     in property <[DiskInfo]> disks: [];
 
-    spacing: 10px;
+    spacing: 8px;
     alignment: start;
 
     for d in root.disks: DiskCard {

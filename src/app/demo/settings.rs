@@ -34,15 +34,6 @@ pub(super) fn setup_demo_settings(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
-    ui.on_toggle_auto_start_watchers(move |enabled| {
-        if let Some(ui) = ui_weak.upgrade() {
-            ui.set_settings_status_message(
-                format!("Auto-start watchers set to {enabled}.").into(),
-            );
-        }
-    });
-
-    let ui_weak = ui.as_weak();
     ui.on_toggle_confirm_destructive_actions(move |enabled| {
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_settings_status_message(
@@ -63,9 +54,9 @@ pub(super) fn setup_demo_settings(ui: &AppWindow) {
         if let Some(ui) = ui_weak.upgrade() {
             sync_dwm_theme(&ui);
             let label = match idx {
-                1 => "Light",
-                2 => "Dark",
-                _ => "Auto",
+                1 => "Light (Blue accent)",
+                2 => "Dark (Blue accent)",
+                _ => "Auto (System)",
             };
             ui.set_settings_status_message(format!("Theme set to {label}.").into());
         }

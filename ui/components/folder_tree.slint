@@ -23,7 +23,7 @@ export struct FolderTreeItem {
     is-locked: bool,
 }
 
-component TreeFolderRow inherits Rectangle {
+export component TreeFolderRow inherits Rectangle {
     in property <FolderTreeItem> item;
     in property <bool> busy: false;
     callback open-context-menu(length, length);

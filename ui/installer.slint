@@ -1,335 +1,24 @@
 import { Palette } from "std-widgets.slint";
 import { FluentButton } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
-import { TooltipArea } from "tooltip.slint";
-
-export struct InstallerRootItem {
-    path: string,
-    expanded: bool,
-    detected-count: int,
-}
-
-export struct InstallDetectedItem {
-    name: string,
-    path: string,
-    root: string,
-    target-path: string,
-    size-text: string,
-    file-count-text: string,
-    status-kind: string,   // "normal" | "linked" | "whitelisted"
-    status-text: string,   // "Normal" | "Linked" | "Whitelisted"
-    is-reparse-point: bool,
-    is-whitelisted: bool,
-}
-
-component InstallerStatusBadge inherits Rectangle {
-    in property <string> kind: "normal";
-    in property <string> text;
-
-    height: 22px;
-    border-radius: Theme.radius-control;
-    border-width: 1px;
-    border-color: kind == "linked" ? (Theme.is-dark ? #60cdff44 : #005fb844)
-        : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f44 : #0f7b0f44)
-        : Theme.content-border;
-    background: kind == "linked" ? (Theme.is-dark ? #60cdff1f : #005fb814)
-        : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f1f : #0f7b0f14)
-        : (Theme.is-dark ? #ffffff0d : #00000008);
-
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-
-        Text {
-            text: root.text;
-            font-family: Theme.font-text;
-            font-size: 11px;
-            font-weight: 600;
-            color: kind == "linked" ? Theme.accent
-                : kind == "whitelisted" ? (Theme.is-dark ? #6ccb5f : #0f7b0f)
-                : Theme.text-secondary;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-}
-
-component DetectedFolderRow inherits Rectangle {
-    in property <InstallDetectedItem> item;
-    in property <bool> busy: false;
-    callback open-context-menu(length, length);
-
-    height: 54px;
-    background: row-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
-    border-color: Theme.content-border;
-    border-width: 1px;
-    border-radius: 6px;
-
-    animate background { duration: 100ms; }
-
-    row-touch := TooltipArea {
-        width: 100%;
-        height: 100%;
-        tooltip-text: root.item.is-reparse-point && root.item.target-path != ""
-            ? ("↳ " + root.item.target-path)
-            : "";
-        right-clicked(ax, ay) => {
-            root.open-context-menu(ax, ay);
-        }
-    }
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 12px;
-        alignment: space-between;
-
-        // Left: Folder-state icon + name + badge + path
-        HorizontalLayout {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            spacing: 10px;
-
-            Rectangle {
-                width: 30px;
-                height: 30px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 6px;
-                background: Theme.is-dark ? #ffffff0d : #00000008;
-
-                Image {
-                    width: 18px;
-                    height: 18px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: root.item.is-reparse-point ? @image-url("assets/icons/folder_linked_20.svg")
-                        : root.item.is-whitelisted ? @image-url("assets/icons/folder_whitelisted_20.svg")
-                        : @image-url("assets/icons/folder_20.svg");
-                }
-            }
-
-            VerticalLayout {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                alignment: center;
-                spacing: 2px;
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-
-                    Text {
-                        text: root.item.name;
-                        font-family: Theme.font-text;
-                        font-size: 13px;
-                        font-weight: 600;
-                        color: root.item.is-whitelisted ? Theme.text-secondary : Palette.foreground;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-
-                    InstallerStatusBadge {
-                        kind: root.item.status-kind;
-                        text: root.item.status-text;
-                        max-width: 180px;
-                    }
-                }
-
-                Text {
-                    text: root.item.path;
-                    font-family: Theme.font-text;
-                    font-size: 11.5px;
-                    color: Theme.text-tertiary;
-                    overflow: elide;
-                }
-            }
-        }
-
-        // Right: Size stats + More (...) button
-        HorizontalLayout {
-            horizontal-stretch: 0;
-            spacing: 10px;
-            alignment: end;
-
-            VerticalLayout {
-                min-width: 72px;
-                alignment: center;
-                spacing: 1px;
-
-                Text {
-                    text: root.item.size-text;
-                    font-family: Theme.font-text;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    horizontal-alignment: right;
-                }
-
-                Text {
-                    text: root.item.file-count-text;
-                    font-family: Theme.font-text;
-                    font-size: 11px;
-                    color: Theme.text-tertiary;
-                    horizontal-alignment: right;
-                }
-            }
-
-            more-btn := Rectangle {
-                width: 30px;
-                height: 30px;
-                y: (parent.height - self.height) / 2;
-                border-radius: Theme.radius-control;
-                background: more-touch.pressed ? Theme.subtle-pressed
-                    : more-touch.has-hover ? Theme.subtle-hover
-                    : transparent;
-
-                more-touch := TouchArea {
-                    clicked => {
-                        root.open-context-menu(
-                            more-btn.absolute-position.x - 170px,
-                            more-btn.absolute-position.y + more-btn.height + 4px
-                        );
-                    }
-                }
-
-                Image {
-                    width: 16px;
-                    height: 16px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    source: @image-url("assets/icons/more_horizontal_16.svg");
-                    colorize: Theme.text-primary;
-                }
-            }
-        }
-    }
-}
-
-component InstallerRootRow inherits Rectangle {
-    in property <InstallerRootItem> root-item;
-
-    callback toggle-expand();
-
-    private property <bool> locked-open: root.root-item.detected-count > 0;
-
-    height: 46px;
-    background: root-touch.has-hover ? Theme.card-bg-hover : Palette.alternate-background;
-    border-color: root.locked-open ? Theme.accent : Theme.content-border;
-    border-width: 1px;
-    border-radius: 6px;
-
-    animate background { duration: 100ms; }
-
-    root-touch := TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => {
-            if !root.locked-open {
-                root.toggle-expand();
-            }
-        }
-    }
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 10px;
-        alignment: space-between;
-
-        HorizontalLayout {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            spacing: 10px;
-
-            Image {
-                width: 14px;
-                height: 14px;
-                y: (parent.height - self.height) / 2;
-                source: (root.root-item.expanded || root.locked-open)
-                    ? @image-url("assets/icons/chevron_down_16.svg")
-                    : @image-url("assets/icons/chevron_right_16.svg");
-                colorize: Theme.text-secondary;
-                opacity: root.locked-open ? 0.5 : 1.0;
-            }
-
-            Image {
-                width: 18px;
-                height: 18px;
-                y: (parent.height - self.height) / 2;
-                source: @image-url("assets/icons/folder_20.svg");
-            }
-
-            Text {
-                text: root.root-item.path;
-                font-family: Theme.font-text;
-                font-size: 13px;
-                font-weight: 600;
-                color: Palette.foreground;
-                vertical-alignment: center;
-                overflow: elide;
-
-                TooltipArea {
-                    tooltip-text: root.root-item.path;
-                }
-            }
-        }
-
-        HorizontalLayout {
-            horizontal-stretch: 0;
-            spacing: 8px;
-            alignment: end;
-
-            if root.root-item.detected-count > 0: Text {
-                text: root.root-item.detected-count + " detected";
-                font-family: Theme.font-text;
-                font-size: 12px;
-                font-weight: 600;
-                color: Theme.accent;
-                vertical-alignment: center;
-            }
-        }
-    }
-}
+import { FolderTree, FolderTreeItem, FolderTreeRootItem } from "components/folder_tree.slint";
 
 export component InstallerView inherits VerticalLayout {
-    in property <[InstallerRootItem]> watch-roots: [];
-    in property <[InstallDetectedItem]> detected-folders: [];
+    in property <[FolderTreeRootItem]> watch-roots: [];
+    in property <[FolderTreeItem]> detected-folders: [];
     in property <bool> is-busy: false;
     in property <bool> session-active: false;
     in property <bool> session-exited: false;
     in property <string> session-status-text: "";
     in property <bool> has-reviewed: false;
-    in property <string> status-message: "";
 
     callback finish-review-requested();
     callback cancel-session-requested();
-    callback toggle-root-expanded(int);
-    callback open-folder-context-menu(InstallDetectedItem, length, length);
+    callback toggle-root-expanded(int, int);
+    callback open-folder-context-menu(FolderTreeItem, length, length);
 
     spacing: 14px;
     alignment: start;
-
-    if root.status-message != "": Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            padding-top: 10px;
-            padding-bottom: 10px;
-
-            Text {
-                text: root.status-message;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Palette.foreground;
-                wrap: word-wrap;
-            }
-        }
-    }
 
     // Active session banner
     if root.session-active: Rectangle {
@@ -456,29 +145,15 @@ export component InstallerView inherits VerticalLayout {
         }
     }
 
-    for wr[idx] in root.watch-roots: VerticalLayout {
-        spacing: 6px;
-
-        InstallerRootRow {
-            root-item: wr;
-            toggle-expand => {
-                root.toggle-root-expanded(idx);
-            }
-        }
-
-        if wr.expanded && wr.detected-count > 0: VerticalLayout {
-            padding-left: 20px;
-            spacing: 6px;
-
-            for item in root.detected-folders: VerticalLayout {
-                if item.root == wr.path: DetectedFolderRow {
-                    item: item;
-                    busy: root.is-busy;
-                    open-context-menu(ax, ay) => {
-                        root.open-folder-context-menu(item, ax, ay);
-                    }
-                }
-            }
-        }
+    if root.watch-roots.length > 0: FolderTree {
+        roots: root.watch-roots;
+        items: root.detected-folders;
+        is-busy: root.is-busy;
+        show-linked: true;
+        show-whitelisted: true;
+        show-empty-roots: true;
+        collapse-small-roots: false;
+        toggle-root-expanded(idx, id) => { root.toggle-root-expanded(idx, id); }
+        open-folder-context-menu(item, ax, ay) => { root.open-folder-context-menu(item, ax, ay); }
     }
 }

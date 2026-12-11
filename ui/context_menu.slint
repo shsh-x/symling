@@ -55,6 +55,25 @@ export component ContextMenu inherits Rectangle {
     height: 100%;
     background: transparent;
 
+    changed is-open => {
+        if (self.is-open) {
+            key-scope.focus();
+        }
+    }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
     // Dismiss on any outside click (left or right)
     TouchArea {
         width: 100%;

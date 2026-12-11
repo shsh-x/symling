@@ -8,8 +8,6 @@ export component HeaderButton inherits Rectangle {
     callback clicked();
 
     height: 32px;
-    min-height: 32px;
-    preferred-height: 32px;
     min-width: 0px;
     preferred-width: content.preferred-width;
     horizontal-stretch: 0;
@@ -43,8 +41,8 @@ export component HeaderButton inherits Rectangle {
 
         if root.icon.width > 0: Image {
             source: root.icon;
-            width: 16px;
-            height: 16px;
+            width: 20px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
             colorize: !root.enabled ? Theme.control-disabled-fg
                 : root.primary ? Theme.accent-foreground

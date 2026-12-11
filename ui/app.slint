@@ -1,15 +1,15 @@
 import { Palette, ScrollView } from "std-widgets.slint";
-import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
+import { FluentCheckBox } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { NavBar } from "navbar.slint";
 import { DiskInfo, DriveSourceDot, DisksView } from "disks.slint";
 import { HistoryTxItem, HistoryUiItem, HistoryView } from "history.slint";
-import { SymlinkFolderItem, SymlinkRootItem, SymlinksView } from "symlinks.slint";
+import { SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 import { GlobalRulesDialog, SortRulesDialog } from "sort_rules_dialog.slint";
-import { InstallDetectedItem, InstallerRootItem, InstallerView } from "installer.slint";
+import { InstallerView } from "installer.slint";
 import { TooltipOverlay } from "tooltip.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
 import { ContextMenu } from "context_menu.slint";
@@ -18,13 +18,15 @@ import { RestoreDialog, RestoreDriveGroup, RestorePathItem } from "restore_dialo
 
 import { HeaderButton } from "components/header_button.slint";
 import { HeaderToast } from "components/header_toast.slint";
-import { ModalDialog } from "components/modal_dialog.slint";
-import { FolderTree, FolderTreeItem, FolderTreeRootItem } from "components/folder_tree.slint";
+import { FolderTreeItem, FolderTreeRootItem } from "components/folder_tree.slint";
 
-export { Theme, DiskInfo, DriveSourceDot, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem, HistoryTxItem, HistoryUiItem, RestoreDriveGroup, RestorePathItem, FolderTreeRootItem, FolderTreeItem }
+export { Theme, DiskInfo, DriveSourceDot, WatchRootItem, SortRuleItem, HistoryTxItem, HistoryUiItem, RestoreDriveGroup, RestorePathItem, FolderTreeRootItem, FolderTreeItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
+    in property <string> toast-message: "";
+    in property <bool> toast-is-error: false;
+    callback toast-dismissed();
 
     height: 52px;
     background: transparent;
@@ -32,19 +34,36 @@ component PageHeader inherits Rectangle {
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 20px;
+        spacing: 12px;
         alignment: space-between;
 
-        Text {
-            text: root.title;
-            font-family: Theme.font-display;
-            font-size: 20px;
-            font-weight: 600;
-            color: Theme.text-primary;
-            vertical-alignment: center;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 12px;
+            alignment: start;
+
+            Text {
+                text: root.title;
+                font-family: Theme.font-display;
+                font-size: 20px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+
+            HeaderToast {
+                y: (parent.height - self.height) / 2;
+                message: root.toast-message;
+                is-error: root.toast-is-error;
+                dismissed => { root.toast-dismissed(); }
+            }
         }
 
         // Right-aligned slot for page action buttons
         HorizontalLayout {
+            horizontal-stretch: 0;
             spacing: 8px;
             alignment: end;
 
@@ -79,9 +98,9 @@ export component AppWindow inherits Window {
     in-out property <bool> symlinks-show-whitelisted: true;
     in-out property <bool> symlinks-show-empty-roots: false;
     in-out property <bool> symlinks-view-flyout-open: false;
-    in-out property <[SymlinkRootItem]> symlinks-roots: [];
-    in-out property <[SymlinkFolderItem]> symlinks-folders: [];
-    in-out property <[SymlinkFolderItem]> symlinks-custom-links: [];
+    in-out property <[FolderTreeRootItem]> symlinks-roots: [];
+    in-out property <[FolderTreeItem]> symlinks-folders: [];
+    in-out property <[FolderTreeItem]> symlinks-custom-links: [];
 
     // ContextMenu state
     in-out property <bool> context-menu-open: false;
@@ -109,7 +128,6 @@ export component AppWindow inherits Window {
     // Settings state
     in-out property <string> settings-default-target-dir: "";
     in-out property <[string]> settings-installer-watch-roots: [];
-    in-out property <bool> settings-auto-start-watchers: true;
     in-out property <int> settings-auto-scan-mode-index: 0;
     in-out property <int> settings-auto-scan-interval-index: 1;
     in-out property <bool> settings-confirm-destructive-actions: true;
@@ -165,8 +183,8 @@ export component AppWindow inherits Window {
     in-out property <string> global-rules-dialog-error: "";
 
     // Installer state
-    in-out property <[InstallerRootItem]> installer-watch-roots: [];
-    in-out property <[InstallDetectedItem]> installer-detected-folders: [];
+    in-out property <[FolderTreeRootItem]> installer-watch-roots: [];
+    in-out property <[FolderTreeItem]> installer-detected-folders: [];
     in-out property <bool> installer-is-busy: false;
     in-out property <bool> installer-session-active: false;
     in-out property <bool> installer-session-exited: false;
@@ -206,7 +224,6 @@ export component AppWindow inherits Window {
     callback add-installer-watch-root();
     callback remove-installer-watch-root(string);
     callback reset-installer-watch-roots();
-    callback toggle-auto-start-watchers(bool);
     callback auto-scan-changed(int, int);
     callback toggle-collapse-small-roots(bool);
     callback toggle-confirm-destructive-actions(bool);
@@ -302,80 +319,79 @@ export component AppWindow inherits Window {
                             : nav.active-index == 3 ? "Disks"
                             : nav.active-index == 4 ? "History"
                             : "Settings";
+                        toast-message: nav.active-index == 0 ? root.symlinks-status-banner
+                            : nav.active-index == 1 ? root.watchers-status-message
+                            : nav.active-index == 2 ? root.installer-status-message
+                            : nav.active-index == 4 ? root.history-status-message
+                            : nav.active-index == 5 ? root.settings-status-message
+                            : "";
+                        toast-dismissed => {
+                            if (nav.active-index == 0) { root.symlinks-status-banner = ""; }
+                            else if (nav.active-index == 1) { root.watchers-status-message = ""; }
+                            else if (nav.active-index == 2) { root.installer-status-message = ""; }
+                            else if (nav.active-index == 4) { root.history-status-message = ""; }
+                            else if (nav.active-index == 5) { root.settings-status-message = ""; }
+                        }
 
-                        if nav.active-index == 0: FluentButton {
+                        if nav.active-index == 0: HeaderButton {
                             text: "Scan";
                             enabled: !root.symlinks-is-busy;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.scan-symlinks-requested();
                             }
                         }
 
-                        if nav.active-index == 0: FluentButton {
+                        if nav.active-index == 0: HeaderButton {
                             text: "Add custom";
                             enabled: !root.symlinks-is-busy;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.add-custom-link-requested();
                             }
                         }
 
-                        if nav.active-index == 0: FluentButton {
+                        if nav.active-index == 0: HeaderButton {
                             text: "View";
                             icon: @image-url("assets/icons/view_20.svg");
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.symlinks-view-flyout-open = !root.symlinks-view-flyout-open;
                             }
                         }
 
-                        if nav.active-index == 1: FluentButton {
+                        if nav.active-index == 1: HeaderButton {
                             text: "Configure rules";
                             enabled: !root.watchers-is-busy;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.open-global-rules-requested();
                             }
                         }
 
-                        if nav.active-index == 1: FluentButton {
+                        if nav.active-index == 1: HeaderButton {
                             text: "Add folder";
                             primary: true;
                             enabled: !root.watchers-is-busy;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.add-watch-root-requested();
                             }
                         }
 
-                        if nav.active-index == 2: FluentButton {
+                        if nav.active-index == 2: HeaderButton {
                             text: "Launch installer";
                             primary: true;
                             enabled: !root.installer-is-busy && !root.installer-session-active;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.installer-launch-requested();
                             }
                         }
 
-                        if nav.active-index == 4: FluentButton {
+                        if nav.active-index == 4: HeaderButton {
                             text: "Refresh";
                             enabled: !root.history-is-busy;
-                            height: 32px;
-                            vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
                                 root.history-refresh-requested();
@@ -393,7 +409,6 @@ export component AppWindow inherits Window {
 
                             if nav.active-index == 0: SymlinksView {
                                 is-busy: root.symlinks-is-busy;
-                                status-banner <=> root.symlinks-status-banner;
                                 show-linked: root.symlinks-show-linked;
                                 show-whitelisted: root.symlinks-show-whitelisted;
                                 show-empty-roots: root.symlinks-show-empty-roots;
@@ -401,7 +416,7 @@ export component AppWindow inherits Window {
                                 roots: root.symlinks-roots;
                                 folders: root.symlinks-folders;
                                 custom-links: root.symlinks-custom-links;
-                                toggle-root-expanded(id) => { root.toggle-symlink-root-expanded(id); }
+                                toggle-root-expanded(idx, id) => { root.toggle-symlink-root-expanded(id); }
                                 open-folder-context-menu(item, ax, ay) => {
                                     root.context-menu-path = item.path;
                                     root.context-menu-is-linked = item.is-linked;
@@ -416,7 +431,6 @@ export component AppWindow inherits Window {
                             if nav.active-index == 1: WatchersView {
                                 watch-roots: root.watchers-roots;
                                 is-busy: root.watchers-is-busy;
-                                status-message <=> root.watchers-status-message;
                                 toggle-watch-root-enabled(id, enabled) => { root.toggle-watch-root-enabled-requested(id, enabled); }
                                 toggle-watch-root-mode(id, active) => { root.toggle-watch-root-mode-requested(id, active); }
                                 open-sort-rules(id, path) => { root.open-sort-rules-requested(id, path); }
@@ -431,15 +445,14 @@ export component AppWindow inherits Window {
                                 session-exited: root.installer-session-exited;
                                 session-status-text: root.installer-session-status-text;
                                 has-reviewed: root.installer-has-reviewed;
-                                status-message: root.installer-status-message;
                                 finish-review-requested => { root.installer-finish-review-requested(); }
                                 cancel-session-requested => { root.installer-cancel-session-requested(); }
-                                toggle-root-expanded(idx) => { root.installer-toggle-root-expanded(idx); }
+                                toggle-root-expanded(idx, id) => { root.installer-toggle-root-expanded(idx); }
                                 open-folder-context-menu(item, ax, ay) => {
                                     root.context-menu-path = item.path;
-                                    root.context-menu-is-linked = item.is-reparse-point;
+                                    root.context-menu-is-linked = item.is-linked;
                                     root.context-menu-is-whitelisted = item.is-whitelisted;
-                                    root.context-menu-is-locked = false;
+                                    root.context-menu-is-locked = item.is-locked;
                                     root.context-menu-x = ax;
                                     root.context-menu-y = ay;
                                     root.context-menu-open = true;
@@ -454,7 +467,6 @@ export component AppWindow inherits Window {
                                 tx-items: root.history-tx-items;
                                 ui-items: root.history-ui-items;
                                 is-busy: root.history-is-busy;
-                                status-message <=> root.history-status-message;
                                 undo-tx-requested(id) => { root.history-undo-tx-requested(id); }
                                 undo-ui-requested(id) => { root.history-undo-ui-requested(id); }
                             }
@@ -466,7 +478,6 @@ export component AppWindow inherits Window {
                                 start-minimized <=> root.settings-start-minimized;
                                 default-target-dir <=> root.settings-default-target-dir;
                                 installer-watch-roots: root.settings-installer-watch-roots;
-                                auto-start-watchers <=> root.settings-auto-start-watchers;
                                 auto-scan-mode-index <=> root.settings-auto-scan-mode-index;
                                 auto-scan-interval-index <=> root.settings-auto-scan-interval-index;
                                 collapse-small-roots <=> root.settings-collapse-small-roots;
@@ -475,7 +486,6 @@ export component AppWindow inherits Window {
                                 default-watcher-mode-index <=> root.settings-default-watcher-mode-index;
                                 db-path: root.settings-db-path;
                                 app-version: root.settings-app-version;
-                                status-message: root.settings-status-message;
                                 theme-changed(idx) => {
                                     root.apply-theme(idx);
                                     root.theme-changed(idx);
@@ -488,7 +498,6 @@ export component AppWindow inherits Window {
                                 add-installer-watch-root => { root.add-installer-watch-root(); }
                                 remove-installer-watch-root(p) => { root.remove-installer-watch-root(p); }
                                 reset-installer-watch-roots => { root.reset-installer-watch-roots(); }
-                                toggle-auto-start-watchers(enabled) => { root.toggle-auto-start-watchers(enabled); }
                                 auto-scan-changed(mode-idx, interval-idx) => { root.auto-scan-changed(mode-idx, interval-idx); }
                                 toggle-collapse-small-roots(enabled) => { root.toggle-collapse-small-roots(enabled); }
                                 toggle-confirm-destructive-actions(enabled) => { root.toggle-confirm-destructive-actions(enabled); }
@@ -507,11 +516,31 @@ export component AppWindow inherits Window {
     }
     }
 
+    changed symlinks-view-flyout-open => {
+        if (self.symlinks-view-flyout-open) {
+            view-flyout-scope.focus();
+        }
+    }
+
     // View flyout overlay (Symlinks PageHeader)
-    if root.symlinks-view-flyout-open: Rectangle {
+    Rectangle {
+        visible: root.symlinks-view-flyout-open;
         width: 100%;
         height: 100%;
         background: transparent;
+
+        view-flyout-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.symlinks-view-flyout-open = false;
+                    return accept;
+                }
+                return reject;
+            }
+        }
 
         TouchArea {
             width: 100%;

@@ -2,6 +2,7 @@ import { LineEdit, Palette, ScrollView } from "std-widgets.slint";
 import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
+import { ModalDialog } from "components/modal_dialog.slint";
 
 component SubfolderRow inherits Rectangle {
     in property <string> label;
@@ -34,8 +35,8 @@ component SubfolderRow inherits Rectangle {
         spacing: 8px;
 
         Image {
-            width: 16px;
-            height: 16px;
+            width: 20px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
             source: @image-url("assets/icons/folder_20.svg");
         }
@@ -52,8 +53,7 @@ component SubfolderRow inherits Rectangle {
     }
 }
 
-export component MoveDialog inherits Rectangle {
-    in-out property <bool> is-open: false;
+export component MoveDialog inherits ModalDialog {
     in-out property <string> src-path: "";
     in-out property <string> src-name: "";
     in-out property <string> store-root: "";
@@ -74,46 +74,9 @@ export component MoveDialog inherits Rectangle {
         ? root.store-root
         : root.store-root + "\\" + root.selected-subfolder;
 
-    visible: root.is-open;
-    width: 100%;
-    height: 100%;
-    background: Theme.overlay-dim;
-
-    TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => { root.cancel-clicked(); }
-    }
-
-    Rectangle {
-        width: min(520px, max(340px, root.width - 48px));
-        height: dialog-layout.preferred-height;
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        background: Theme.content-bg;
-        border-color: Theme.window-border;
-        border-width: 1px;
-        border-radius: Theme.radius-card;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: Theme.is-dark ? #00000088 : #00000033;
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
-        }
-
-        dialog-layout := VerticalLayout {
-            padding: 24px;
-            spacing: 12px;
-
-            Text {
-                text: "Move & Link Folder";
-                font-family: Theme.font-display;
-                font-size: 18px;
-                font-weight: 600;
-                color: Theme.text-primary;
-            }
+    title: "Move & Link Folder";
+    dialog-width: 520px;
+    close-requested => { root.cancel-clicked(); }
 
             // Source & Store Root info
             Rectangle {
@@ -311,9 +274,10 @@ export component MoveDialog inherits Rectangle {
 
                 FluentButton {
                     text: "Cancel";
-                    clicked => { root.cancel-clicked(); }
+                    clicked => {
+                        root.is-open = false;
+                        root.cancel-clicked();
+                    }
                 }
             }
-        }
-    }
 }

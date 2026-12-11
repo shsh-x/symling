@@ -6,7 +6,7 @@ use crate::db::{ui_action_kind, Db};
 use crate::engine;
 use crate::engine::history::encode_meta;
 use crate::fs;
-use crate::{AppWindow, SymlinkFolderItem, SymlinkRootItem};
+use crate::{AppWindow, FolderTreeItem, FolderTreeRootItem};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -331,13 +331,12 @@ fn set_root_scanning(ui: &AppWindow, root_path: &str, scanning: bool) {
     ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(updated))));
 }
 
-fn merge_root_scan_results(ui: &AppWindow, root_path: &str, new_items: Vec<SymlinkFolderItem>) {
+fn merge_root_scan_results(ui: &AppWindow, root_path: &str, new_items: Vec<FolderTreeItem>) {
     let linked_count = new_items.iter().filter(|i| i.is_linked).count() as i32;
-    let whitelisted_count = new_items.iter().filter(|i| i.is_whitelisted).count() as i32;
     let folder_count = new_items.len() as i32;
 
     let model = ui.get_symlinks_folders();
-    let mut merged: Vec<SymlinkFolderItem> = (0..model.row_count())
+    let mut merged: Vec<FolderTreeItem> = (0..model.row_count())
         .filter_map(|i| model.row_data(i))
         .filter(|f| !f.root_path.as_str().eq_ignore_ascii_case(root_path))
         .collect();
@@ -351,8 +350,7 @@ fn merge_root_scan_results(ui: &AppWindow, root_path: &str, new_items: Vec<Symli
             if r.path.as_str().eq_ignore_ascii_case(root_path) {
                 r.is_scanning = false;
                 r.folder_count = folder_count;
-                r.linked_count = linked_count;
-                r.whitelisted_count = whitelisted_count;
+                r.summary_text = format!("{folder_count} folders · {linked_count} Linked").into();
             }
             updated_roots.push(r);
         }
@@ -525,22 +523,19 @@ fn spawn_restore_and_whitelist(ui: &AppWindow, db_path: &Path, path_str: String)
 }
 
 fn update_whitelist_items(
-    items: impl Iterator<Item = SymlinkFolderItem>,
+    items: impl Iterator<Item = FolderTreeItem>,
     path_str: &str,
     new_wl: bool,
-) -> Vec<SymlinkFolderItem> {
+) -> Vec<FolderTreeItem> {
     items
         .map(|mut item| {
             if item.path.as_str().eq_ignore_ascii_case(path_str) {
                 item.is_whitelisted = new_wl;
                 if new_wl {
-                    item.status_kind = "whitelisted".into();
                     item.status_text = "Whitelisted".into();
                 } else if item.is_linked {
-                    item.status_kind = "linked".into();
                     item.status_text = "Linked".into();
                 } else if !item.is_locked {
-                    item.status_kind = "normal".into();
                     item.status_text = "Normal".into();
                 }
             }
@@ -569,7 +564,7 @@ fn update_symlink_whitelist_row(ui: &AppWindow, path_str: &str, new_wl: bool) {
 
 pub(crate) fn refresh_symlinks_roots(ui: &AppWindow, db: &Db) {
     let existing = ui.get_symlinks_roots();
-    let mut prev_state: HashMap<i32, SymlinkRootItem> = HashMap::new();
+    let mut prev_state: HashMap<i32, FolderTreeRootItem> = HashMap::new();
     for i in 0..existing.row_count() {
         if let Some(r) = existing.row_data(i) {
             prev_state.insert(r.id, r);
@@ -577,18 +572,19 @@ pub(crate) fn refresh_symlinks_roots(ui: &AppWindow, db: &Db) {
     }
 
     let roots = db.list_watch_roots().unwrap_or_default();
-    let items: Vec<SymlinkRootItem> = roots
+    let items: Vec<FolderTreeRootItem> = roots
         .into_iter()
         .map(|r| {
             let prev = prev_state.get(&(r.id as i32));
-            SymlinkRootItem {
+            FolderTreeRootItem {
                 id: r.id as i32,
                 path: r.path.into(),
                 expanded: prev.map(|p| p.expanded).unwrap_or(false),
                 is_scanning: prev.map(|p| p.is_scanning).unwrap_or(false),
                 folder_count: prev.map(|p| p.folder_count).unwrap_or(0),
-                linked_count: prev.map(|p| p.linked_count).unwrap_or(0),
-                whitelisted_count: prev.map(|p| p.whitelisted_count).unwrap_or(0),
+                summary_text: prev
+                    .map(|p| p.summary_text.clone())
+                    .unwrap_or_else(|| "0 folders · 0 Linked".into()),
             }
         })
         .collect();
@@ -597,7 +593,7 @@ pub(crate) fn refresh_symlinks_roots(ui: &AppWindow, db: &Db) {
 
 pub(crate) fn refresh_custom_links(ui: &AppWindow, db: &Db) {
     let redirects = db.list_custom_redirects().unwrap_or_default();
-    let items: Vec<SymlinkFolderItem> = redirects
+    let items: Vec<FolderTreeItem> = redirects
         .into_iter()
         .map(|cr| {
             let src = Path::new(&cr.src_path);
@@ -612,22 +608,20 @@ pub(crate) fn refresh_custom_links(ui: &AppWindow, db: &Db) {
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_else(|| cr.dst_path.clone());
 
-            let (status_kind, status_text) = if is_linked {
-                ("linked", "Linked")
+            let status_text = if is_linked {
+                "Linked"
             } else if is_whitelisted {
-                ("whitelisted", "Whitelisted")
+                "Whitelisted"
             } else {
-                ("normal", "Normal")
+                "Normal"
             };
 
-            SymlinkFolderItem {
+            FolderTreeItem {
                 root_path: "".into(),
                 name: name.into(),
                 path: cr.src_path.into(),
                 target_path: target_path.into(),
                 size_text: "—".into(),
-                file_count_text: "Custom Link".into(),
-                status_kind: status_kind.into(),
                 status_text: status_text.into(),
                 is_linked,
                 is_whitelisted,
@@ -641,7 +635,7 @@ pub(crate) fn refresh_custom_links(ui: &AppWindow, db: &Db) {
 pub(crate) fn scan_folders_with_status(
     db_path: &Path,
     root: &Path,
-) -> Result<Vec<SymlinkFolderItem>, String> {
+) -> Result<Vec<FolderTreeItem>, String> {
     let db = Db::open(db_path).map_err(|e| e.to_string())?;
     let entries = fs::scan_dir(root).map_err(|e| e.to_string())?;
     let root_str = root.to_string_lossy().into_owned();
@@ -664,24 +658,22 @@ pub(crate) fn scan_folders_with_status(
         };
         let is_locked = !locks.is_empty();
 
-        let (status_kind, status_text) = if is_linked {
-            ("linked", "Linked".to_string())
+        let status_text = if is_linked {
+            "Linked".to_string()
         } else if is_whitelisted {
-            ("whitelisted", "Whitelisted".to_string())
+            "Whitelisted".to_string()
         } else if is_locked {
-            ("locked", format!("Locked: {}", locks.join(", ")))
+            format!("Locked: {}", locks.join(", "))
         } else {
-            ("normal", "Normal".to_string())
+            "Normal".to_string()
         };
 
-        items.push(SymlinkFolderItem {
+        items.push(FolderTreeItem {
             root_path: root_str.clone().into(),
             name: entry.name.into(),
             path: path_str.into(),
             target_path: target_path.into(),
             size_text: format_bytes(entry.size_bytes).into(),
-            file_count_text: format!("{} files", entry.file_count).into(),
-            status_kind: status_kind.into(),
             status_text: status_text.into(),
             is_linked,
             is_whitelisted,

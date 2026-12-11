@@ -48,8 +48,8 @@ component SectionHeader inherits Rectangle {
         alignment: start;
 
         Image {
-            width: 14px;
-            height: 14px;
+            width: 16px;
+            height: 16px;
             y: (parent.height - self.height) / 2;
             source: root.expanded
                 ? @image-url("assets/icons/chevron_down_16.svg")
@@ -266,7 +266,6 @@ export component HistoryView inherits VerticalLayout {
     in property <[HistoryTxItem]> tx-items: [];
     in property <[HistoryUiItem]> ui-items: [];
     in property <bool> is-busy: false;
-    in-out property <string> status-message: "";
     in-out property <bool> file-ops-expanded: true;
     in-out property <bool> ui-config-expanded: true;
 
@@ -275,28 +274,6 @@ export component HistoryView inherits VerticalLayout {
 
     spacing: 12px;
     alignment: start;
-
-    if root.status-message != "": Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 8px;
-            padding-bottom: 8px;
-
-            Text {
-                text: root.status-message;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Palette.foreground;
-                wrap: word-wrap;
-            }
-        }
-    }
 
     // Section 1: File Operations (from tx / ops)
     SectionHeader {

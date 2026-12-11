@@ -124,6 +124,7 @@ pub(crate) fn refresh_disks_summary(ui: &AppWindow, db: &Db) {
                         .map(|(src_drv, &count)| {
                             let noun = if count == 1 { "folder" } else { "folders" };
                             DriveSourceDot {
+                                label: format!("{count} from {src_drv}").into(),
                                 color: drive_color_for_letter(src_drv),
                                 tooltip: format!("{count} {noun} moved from {src_drv}").into(),
                             }

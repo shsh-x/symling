@@ -1,15 +1,12 @@
 use super::helpers::{open_db_or, parse_bool_setting, sync_dwm_theme, sync_system_accent};
 use super::installer::set_installer_watch_paths_model;
 use super::picker::pick_folder_native as pick_folder_with_title;
-use super::watchers::sync_watcher;
 use crate::db::Db;
 use crate::installer;
-use crate::watcher::{DebouncedWatcher, SuppressionSet};
 use crate::AppWindow;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
     let mut effective_target_base = ui.get_settings_default_target_dir().to_string();
@@ -27,7 +24,6 @@ pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
             .unwrap_or(default)
     };
 
-    let auto_start_watchers = bool_setting("auto_start_watchers", true);
     let confirm_destructive = bool_setting("confirm_destructive_actions", true);
     let stop_installer_exit = bool_setting("stop_installer_watch_on_exit", true);
     let advanced_mode = bool_setting("advanced_mode", false);
@@ -87,7 +83,6 @@ pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
     set_installer_watch_paths_model(ui, &install_roots);
 
     ui.set_settings_default_target_dir(effective_target_base.clone().into());
-    ui.set_settings_auto_start_watchers(auto_start_watchers);
     ui.set_settings_auto_scan_mode_index(auto_scan_mode_index);
     ui.set_settings_auto_scan_interval_index(auto_scan_interval_index);
     ui.set_settings_confirm_destructive_actions(confirm_destructive);
@@ -112,12 +107,7 @@ fn save_bool_setting(ui: &AppWindow, db_path: &Path, key: &str, enabled: bool, o
     }
 }
 
-pub(crate) fn bind_settings_callbacks(
-    ui: &AppWindow,
-    db_path: &Path,
-    active_watcher: Arc<Mutex<Option<DebouncedWatcher>>>,
-    suppression: SuppressionSet,
-) {
+pub(crate) fn bind_settings_callbacks(ui: &AppWindow, db_path: &Path) {
     let ui_weak = ui.as_weak();
     let db_p = db_path.to_path_buf();
     ui.on_save_default_target_dir(move |dir| {
@@ -152,31 +142,6 @@ pub(crate) fn bind_settings_callbacks(
             "Advanced mode enabled.",
             "Advanced mode disabled.",
         );
-    });
-
-    let ui_weak = ui.as_weak();
-    let db_p = db_path.to_path_buf();
-    ui.on_toggle_auto_start_watchers(move |enabled| {
-        let Some(ui) = ui_weak.upgrade() else { return };
-        let val = if enabled { "true" } else { "false" };
-        if let Err(err) = Db::open(&db_p).and_then(|db| db.set_setting("auto_start_watchers", val)) {
-            ui.set_settings_status_message(format!("Failed to save setting: {err}").into());
-            return;
-        }
-        if enabled {
-            if let Err(err) = sync_watcher(&db_p, &active_watcher, &suppression, ui.as_weak()) {
-                ui.set_settings_status_message(
-                    format!("Saved setting, watcher warning: {err}").into(),
-                );
-            } else {
-                ui.set_settings_status_message("Auto-start watchers enabled.".into());
-            }
-        } else {
-            if let Ok(mut guard) = active_watcher.lock() {
-                *guard = None;
-            }
-            ui.set_settings_status_message("Auto-start watchers disabled.".into());
-        }
     });
 
     let ui_weak = ui.as_weak();
