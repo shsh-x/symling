@@ -7,7 +7,7 @@ import { HistoryTxItem, HistoryUiItem, HistoryView } from "history.slint";
 import { SymlinkFolderItem, SymlinkRootItem, SymlinksView } from "symlinks.slint";
 import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
-import { SortRulesDialog } from "sort_rules_dialog.slint";
+import { GlobalRulesDialog, SortRulesDialog } from "sort_rules_dialog.slint";
 import { InstallDetectedItem, InstallerRootItem, InstallerView } from "installer.slint";
 import { TooltipOverlay } from "tooltip.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
@@ -122,17 +122,23 @@ export component AppWindow inherits Window {
     in-out property <bool> watchers-is-busy: false;
     in-out property <string> watchers-status-message: "";
 
-    // SortRulesDialog state
+    // SortRulesDialog (per-folder) state
     in-out property <bool> sort-rules-dialog-open: false;
     in-out property <int> sort-rules-dialog-root-id: 0;
     in-out property <string> sort-rules-dialog-root-path: "";
     in-out property <[SortRuleItem]> sort-rules-dialog-rules: [];
-    in-out property <string> sort-rules-dialog-new-name: "";
-    in-out property <int> sort-rules-dialog-new-match-index: 0;
-    in-out property <string> sort-rules-dialog-new-pattern: "";
-    in-out property <string> sort-rules-dialog-new-target-dir: "";
-    in-out property <int> sort-rules-dialog-new-action-index: 0;
     in-out property <string> sort-rules-dialog-error: "";
+
+    // GlobalRulesDialog state
+    in-out property <bool> global-rules-dialog-open: false;
+    in-out property <[SortRuleItem]> global-rules-dialog-rules: [];
+    in-out property <int> global-rules-dialog-editing-id: 0;
+    in-out property <string> global-rules-dialog-new-name: "";
+    in-out property <int> global-rules-dialog-new-match-index: 0;
+    in-out property <string> global-rules-dialog-new-pattern: "";
+    in-out property <string> global-rules-dialog-new-target-dir: "";
+    in-out property <int> global-rules-dialog-new-action-index: 0;
+    in-out property <string> global-rules-dialog-error: "";
 
     // Installer state
     in-out property <[InstallerRootItem]> installer-watch-roots: [];
@@ -181,13 +187,13 @@ export component AppWindow inherits Window {
     callback toggle-watch-root-mode-requested(int, bool);
     callback open-sort-rules-requested(int, string);
     callback remove-watch-root-requested(int);
-    callback add-sort-rule-requested(int, string, int, string, string, int);
     callback move-sort-rule-up-requested(int);
     callback move-sort-rule-down-requested(int);
     callback toggle-sort-rule-enabled-requested(int, bool);
-    callback remove-sort-rule-requested(int);
-    callback sort-rules-browse-target-dir-requested();
-    callback run-rules-now-requested();
+    callback open-global-rules-requested();
+    callback save-global-rule-requested(int, string, int, string, string, int);
+    callback remove-global-rule-requested(int);
+    callback global-rules-browse-target-dir-requested();
     callback installer-launch-requested();
     callback installer-finish-review-requested();
     callback installer-cancel-session-requested();
@@ -291,13 +297,13 @@ export component AppWindow inherits Window {
                         }
 
                         if nav.active-index == 1: Button {
-                            text: "Scan";
+                            text: "Configure rules";
                             enabled: !root.watchers-is-busy;
                             height: 32px;
                             vertical-stretch: 0;
                             y: (parent.height - self.height) / 2;
                             clicked => {
-                                root.run-rules-now-requested();
+                                root.open-global-rules-requested();
                             }
                         }
 
@@ -533,21 +539,30 @@ export component AppWindow inherits Window {
         root-path: root.sort-rules-dialog-root-path;
         rules: root.sort-rules-dialog-rules;
         is-busy: root.watchers-is-busy;
-        new-name <=> root.sort-rules-dialog-new-name;
-        new-match-index <=> root.sort-rules-dialog-new-match-index;
-        new-pattern <=> root.sort-rules-dialog-new-pattern;
-        new-target-dir <=> root.sort-rules-dialog-new-target-dir;
-        new-action-index <=> root.sort-rules-dialog-new-action-index;
         error-message <=> root.sort-rules-dialog-error;
-        add-rule-requested(rid, name, midx, pat, target, aidx) => {
-            root.add-sort-rule-requested(rid, name, midx, pat, target, aidx);
-        }
         move-rule-up-requested(id) => { root.move-sort-rule-up-requested(id); }
         move-rule-down-requested(id) => { root.move-sort-rule-down-requested(id); }
         toggle-rule-enabled-requested(id, en) => { root.toggle-sort-rule-enabled-requested(id, en); }
-        remove-rule-requested(id) => { root.remove-sort-rule-requested(id); }
-        browse-target-dir-requested => { root.sort-rules-browse-target-dir-requested(); }
         close-clicked => { root.sort-rules-dialog-open = false; }
+    }
+
+    GlobalRulesDialog {
+        is-open <=> root.global-rules-dialog-open;
+        rules: root.global-rules-dialog-rules;
+        is-busy: root.watchers-is-busy;
+        editing-rule-id <=> root.global-rules-dialog-editing-id;
+        new-name <=> root.global-rules-dialog-new-name;
+        new-match-index <=> root.global-rules-dialog-new-match-index;
+        new-pattern <=> root.global-rules-dialog-new-pattern;
+        new-target-dir <=> root.global-rules-dialog-new-target-dir;
+        new-action-index <=> root.global-rules-dialog-new-action-index;
+        error-message <=> root.global-rules-dialog-error;
+        save-rule-requested(id, name, midx, pat, target, aidx) => {
+            root.save-global-rule-requested(id, name, midx, pat, target, aidx);
+        }
+        remove-rule-requested(id) => { root.remove-global-rule-requested(id); }
+        browse-target-dir-requested => { root.global-rules-browse-target-dir-requested(); }
+        close-clicked => { root.global-rules-dialog-open = false; }
     }
 
     ConfirmDialog {

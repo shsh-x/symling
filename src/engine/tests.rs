@@ -295,16 +295,15 @@ fn codependent_ui_history_watch_root_and_sort_rule() {
         .unwrap();
 
     let rule_id = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Installers",
-            root_id,
-            10,
             match_kind::FILE_EXT,
             "*.exe",
             r"D:\Store\Installers",
             action_kind::MOVE_ONLY,
         )
         .unwrap();
+    db.assign_rule_to_root(root_id, rule_id, true, 10).unwrap();
     let meta = super::history::encode_meta(&[
         ("rule_id", &rule_id.to_string()),
         ("name", "Installers"),

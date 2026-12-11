@@ -298,36 +298,17 @@ fn revert_single_ui_entry(db: &Db, entry: &UiHistoryEntry) -> Result<()> {
             if let Some(rule_id) = meta_get(&meta, "rule_id").and_then(|s| s.parse::<i64>().ok()) {
                 db.remove_sort_rule(rule_id)?;
             } else if let Some(name) = meta_get(&meta, "name") {
-                if let Some(wr) = db
-                    .list_watch_roots()?
+                if let Some(rule) = db
+                    .list_all_sort_rules()?
                     .into_iter()
-                    .find(|r| normalize_path_cmp(Path::new(&r.path)) == target_norm)
+                    .rfind(|r| r.name == name)
                 {
-                    if let Some(rule) = db
-                        .list_sort_rules_for_root(wr.id)?
-                        .into_iter()
-                        .rfind(|r| r.name == name)
-                    {
-                        db.remove_sort_rule(rule.id)?;
-                    }
+                    db.remove_sort_rule(rule.id)?;
                 }
             }
         }
         ui_action_kind::REMOVE_SORT_RULE => {
-            let wr = db
-                .list_watch_roots()?
-                .into_iter()
-                .find(|r| normalize_path_cmp(Path::new(&r.path)) == target_norm)
-                .ok_or_else(|| {
-                    EngineError::UndoConflict(format!(
-                        "watch root no longer exists for sort rule: {}",
-                        entry.target_path
-                    ))
-                })?;
             let name = meta_get(&meta, "name").unwrap_or("Restored rule");
-            let priority = meta_get(&meta, "priority")
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or_else(|| db.next_sort_rule_priority(wr.id).unwrap_or(10));
             let mk = meta_get(&meta, "match_kind")
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(match_kind::FOLDER_NAME_GLOB);
@@ -336,11 +317,23 @@ fn revert_single_ui_entry(db: &Db, entry: &UiHistoryEntry) -> Result<()> {
             let ak = meta_get(&meta, "action_kind")
                 .and_then(|s| s.parse::<i64>().ok())
                 .unwrap_or(action_kind::MOVE_AND_LINK);
-            let enabled = meta_get(&meta, "enabled")
-                .map(|s| s != "false" && s != "0")
-                .unwrap_or(true);
-            let new_id = db.add_sort_rule(name, wr.id, priority, mk, pattern, target_dir, ak)?;
-            db.set_sort_rule_enabled(new_id, enabled)?;
+            let new_id = db.add_global_sort_rule(name, mk, pattern, target_dir, ak)?;
+
+            if !entry.target_path.trim().is_empty() {
+                if let Some(wr) = db
+                    .list_watch_roots()?
+                    .into_iter()
+                    .find(|r| normalize_path_cmp(Path::new(&r.path)) == target_norm)
+                {
+                    let priority = meta_get(&meta, "priority")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or_else(|| db.next_sort_rule_priority(wr.id).unwrap_or(10));
+                    let enabled = meta_get(&meta, "enabled")
+                        .map(|s| s != "false" && s != "0")
+                        .unwrap_or(true);
+                    db.assign_rule_to_root(wr.id, new_id, enabled, priority)?;
+                }
+            }
         }
         ui_action_kind::ADD_WHITELIST => {
             db.remove_whitelist(&entry.target_path)?;

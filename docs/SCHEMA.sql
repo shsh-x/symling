@@ -31,19 +31,29 @@ CREATE TABLE IF NOT EXISTS watch_roots (
     UNIQUE(path_id)
 );
 
--- 4. Auto-sort / move rules
+-- 4. Global reusable auto-sort / move rules
 CREATE TABLE IF NOT EXISTS sort_rules (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT NOT NULL,
-    root_id      INTEGER NOT NULL REFERENCES watch_roots(id) ON DELETE CASCADE,
-    priority     INTEGER NOT NULL DEFAULT 100, -- Lower number = evaluated first
     match_kind   INTEGER NOT NULL,             -- 0 = folder_name_glob, 1 = file_ext, 2 = size_gt_mb
     pattern      TEXT NOT NULL,                -- e.g. "*.log", "Cache*", "500"
     target_dir   TEXT NOT NULL,                -- Destination base directory (e.g. D:\SymlingStore\Caches)
     action_kind  INTEGER NOT NULL DEFAULT 0,   -- 0 = move + create junction, 1 = move only (no link)
-    enabled      INTEGER NOT NULL DEFAULT 1,
     created_at   INTEGER NOT NULL
 );
+
+-- 4b. Per-folder rule assignments and priority ordering
+CREATE TABLE IF NOT EXISTS watch_root_rules (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    root_id    INTEGER NOT NULL REFERENCES watch_roots(id) ON DELETE CASCADE,
+    rule_id    INTEGER NOT NULL REFERENCES sort_rules(id) ON DELETE CASCADE,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    priority   INTEGER NOT NULL DEFAULT 100,   -- Lower number = evaluated first
+    UNIQUE(root_id, rule_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_watch_root_rules_root_prio
+    ON watch_root_rules(root_id, priority ASC, rule_id ASC);
 
 -- 5. Compact Saga Transaction Journal (for fast, reliable rollback)
 -- status codes: 0 = Pending, 1 = Committed, 2 = RolledBack, 3 = Failed

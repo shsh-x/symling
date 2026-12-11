@@ -8,6 +8,26 @@ fn setup_root(db: &Db, root_dir: &Path) -> i64 {
         .unwrap()
 }
 
+#[allow(clippy::too_many_arguments)]
+fn add_root_rule(
+    db: &Db,
+    root_id: i64,
+    name: &str,
+    priority: i64,
+    mk: i64,
+    pattern: &str,
+    target: &Path,
+    ak: i64,
+    enabled: bool,
+) -> i64 {
+    let rule_id = db
+        .add_global_sort_rule(name, mk, pattern, &target.to_string_lossy(), ak)
+        .unwrap();
+    db.assign_rule_to_root(root_id, rule_id, enabled, priority)
+        .unwrap();
+    rule_id
+}
+
 #[test]
 fn match_rule_respects_priority_and_skips_disabled() {
     let tmp = tempdir().unwrap();
@@ -16,41 +36,40 @@ fn match_rule_respects_priority_and_skips_disabled() {
     let root_id = setup_root(&db, &root);
 
     let target = tmp.path().join("Store");
-    let disabled_id = db
-        .add_sort_rule(
-            "DisabledTop",
-            root_id,
-            1,
-            match_kind::FOLDER_NAME_GLOB,
-            "*cache*",
-            &target.to_string_lossy(),
-            action_kind::MOVE_AND_LINK,
-        )
-        .unwrap();
-    db.set_sort_rule_enabled(disabled_id, false).unwrap();
+    let disabled_id = add_root_rule(
+        &db,
+        root_id,
+        "DisabledTop",
+        1,
+        match_kind::FOLDER_NAME_GLOB,
+        "*cache*",
+        &target,
+        action_kind::MOVE_AND_LINK,
+        false,
+    );
 
-    let low_prio_id = db
-        .add_sort_rule(
-            "LowPrio",
-            root_id,
-            50,
-            match_kind::FOLDER_NAME_GLOB,
-            "*",
-            &target.to_string_lossy(),
-            action_kind::MOVE_ONLY,
-        )
-        .unwrap();
-    let high_prio_id = db
-        .add_sort_rule(
-            "HighPrio",
-            root_id,
-            10,
-            match_kind::FOLDER_NAME_GLOB,
-            "*cache*",
-            &target.to_string_lossy(),
-            action_kind::MOVE_AND_LINK,
-        )
-        .unwrap();
+    let low_prio_id = add_root_rule(
+        &db,
+        root_id,
+        "LowPrio",
+        50,
+        match_kind::FOLDER_NAME_GLOB,
+        "*",
+        &target,
+        action_kind::MOVE_ONLY,
+        true,
+    );
+    let high_prio_id = add_root_rule(
+        &db,
+        root_id,
+        "HighPrio",
+        10,
+        match_kind::FOLDER_NAME_GLOB,
+        "*cache*",
+        &target,
+        action_kind::MOVE_AND_LINK,
+        true,
+    );
 
     let matched = match_rule(&db, root_id, &root.join("ShaderCache"), 0)
         .unwrap()
@@ -68,26 +87,28 @@ fn match_rule_glob_is_case_insensitive_with_star_and_question() {
     let root_id = setup_root(&db, &root);
     let target = tmp.path().join("Store");
 
-    db.add_sort_rule(
-        "AppSlot",
+    add_root_rule(
+        &db,
         root_id,
+        "AppSlot",
         10,
         match_kind::FOLDER_NAME_GLOB,
         "app_?",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_AND_LINK,
-    )
-    .unwrap();
-    db.add_sort_rule(
-        "CacheGlob",
+        true,
+    );
+    add_root_rule(
+        &db,
         root_id,
+        "CacheGlob",
         20,
         match_kind::FOLDER_NAME_GLOB,
         "*CACHE*",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_AND_LINK,
-    )
-    .unwrap();
+        true,
+    );
 
     assert_eq!(
         match_rule(&db, root_id, &root.join("APP_7"), 0)
@@ -116,36 +137,39 @@ fn match_rule_file_ext_matches_case_insensitively() {
     let root_id = setup_root(&db, &root);
     let target = tmp.path().join("Logs");
 
-    db.add_sort_rule(
-        "Logs",
+    add_root_rule(
+        &db,
         root_id,
+        "Logs",
         10,
         match_kind::FILE_EXT,
         "*.log",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_ONLY,
-    )
-    .unwrap();
-    db.add_sort_rule(
-        "Dumps",
+        true,
+    );
+    add_root_rule(
+        &db,
         root_id,
+        "Dumps",
         20,
         match_kind::FILE_EXT,
         ".dmp",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_ONLY,
-    )
-    .unwrap();
-    db.add_sort_rule(
-        "Archives",
+        true,
+    );
+    add_root_rule(
+        &db,
         root_id,
+        "Archives",
         30,
         match_kind::FILE_EXT,
         "zip",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_ONLY,
-    )
-    .unwrap();
+        true,
+    );
 
     assert_eq!(
         match_rule(&db, root_id, &root.join("crash.LOG"), 0)
@@ -181,16 +205,17 @@ fn match_rule_size_gt_mb_checks_threshold() {
     let root_id = setup_root(&db, &root);
     let target = tmp.path().join("Big");
 
-    db.add_sort_rule(
-        "Large",
+    add_root_rule(
+        &db,
         root_id,
+        "Large",
         10,
         match_kind::SIZE_GT_MB,
         "10",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_AND_LINK,
-    )
-    .unwrap();
+        true,
+    );
 
     let exact_10_mb = 10 * 1024 * 1024;
     assert!(match_rule(&db, root_id, &root.join("App"), exact_10_mb)
@@ -213,16 +238,17 @@ fn match_rule_whitelist_overrides_matching_rule() {
     let root_id = setup_root(&db, &root);
     let target = tmp.path().join("Store");
 
-    db.add_sort_rule(
-        "AllCache",
+    add_root_rule(
+        &db,
         root_id,
+        "AllCache",
         1,
         match_kind::FOLDER_NAME_GLOB,
         "*cache*",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_AND_LINK,
-    )
-    .unwrap();
+        true,
+    );
 
     let protected_parent = root.join("Microsoft");
     let protected_child = protected_parent.join("EdgeCache");
@@ -246,16 +272,17 @@ fn apply_rule_move_and_link_creates_junction_and_commits_tx() {
     fs::create_dir_all(&src).unwrap();
     fs::write(src.join("shader.bin"), b"gpu-cache").unwrap();
 
-    db.add_sort_rule(
-        "CacheRule",
+    add_root_rule(
+        &db,
         root_id,
+        "CacheRule",
         10,
         match_kind::FOLDER_NAME_GLOB,
         "*cache*",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_AND_LINK,
-    )
-    .unwrap();
+        true,
+    );
 
     let rule = match_rule(&db, root_id, &src, 9).unwrap().unwrap();
     let tx_id = apply_rule(&db, &src, &rule).unwrap();
@@ -289,16 +316,17 @@ fn apply_rule_move_only_copies_verifies_and_removes_src_for_dir_and_file() {
     fs::create_dir_all(&src_dir).unwrap();
     fs::write(src_dir.join("app.log"), b"log-data").unwrap();
 
-    db.add_sort_rule(
-        "OldDir",
+    add_root_rule(
+        &db,
         root_id,
+        "OldDir",
         10,
         match_kind::FOLDER_NAME_GLOB,
         "Old*",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_ONLY,
-    )
-    .unwrap();
+        true,
+    );
 
     let dir_rule = match_rule(&db, root_id, &src_dir, 8).unwrap().unwrap();
     let tx_dir = apply_rule(&db, &src_dir, &dir_rule).unwrap();
@@ -321,16 +349,17 @@ fn apply_rule_move_only_copies_verifies_and_removes_src_for_dir_and_file() {
     let src_file = root.join("trace.log");
     fs::write(&src_file, b"single-file-log").unwrap();
 
-    db.add_sort_rule(
-        "LogFiles",
+    add_root_rule(
+        &db,
         root_id,
+        "LogFiles",
         20,
         match_kind::FILE_EXT,
         "log",
-        &target.to_string_lossy(),
+        &target,
         action_kind::MOVE_ONLY,
-    )
-    .unwrap();
+        true,
+    );
 
     let file_rule = match_rule(&db, root_id, &src_file, 15).unwrap().unwrap();
     let tx_file = apply_rule(&db, &src_file, &file_rule).unwrap();
@@ -343,4 +372,53 @@ fn apply_rule_move_only_copies_verifies_and_removes_src_for_dir_and_file() {
     let tx_file_rec = db.get_last_committed_tx().unwrap().unwrap();
     assert_eq!(tx_file_rec.id, tx_file);
     assert_eq!(tx_file_rec.kind, tx_kind::MOVE_ONLY);
+}
+
+#[test]
+fn shared_global_rule_respects_per_root_enabled_and_priority() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let root_a_dir = tmp.path().join("RootA");
+    let root_b_dir = tmp.path().join("RootB");
+    let root_a = setup_root(&db, &root_a_dir);
+    let root_b = setup_root(&db, &root_b_dir);
+    let target_shared = tmp.path().join("SharedStore");
+    let target_alt = tmp.path().join("AltStore");
+
+    let shared_rule = db
+        .add_global_sort_rule(
+            "SharedCache",
+            match_kind::FOLDER_NAME_GLOB,
+            "*cache*",
+            &target_shared.to_string_lossy(),
+            action_kind::MOVE_AND_LINK,
+        )
+        .unwrap();
+    let alt_rule = db
+        .add_global_sort_rule(
+            "AltAll",
+            match_kind::FOLDER_NAME_GLOB,
+            "*",
+            &target_alt.to_string_lossy(),
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap();
+
+    // On RootA: SharedCache is priority 10 (enabled), AltAll is priority 20 (enabled).
+    db.assign_rule_to_root(root_a, shared_rule, true, 10).unwrap();
+    db.assign_rule_to_root(root_a, alt_rule, true, 20).unwrap();
+
+    // On RootB: SharedCache is disabled, AltAll is enabled.
+    db.assign_rule_to_root(root_b, shared_rule, false, 10).unwrap();
+    db.assign_rule_to_root(root_b, alt_rule, true, 20).unwrap();
+
+    let m_a = match_rule(&db, root_a, &root_a_dir.join("ShaderCache"), 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(m_a.id, shared_rule);
+
+    let m_b = match_rule(&db, root_b, &root_b_dir.join("ShaderCache"), 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(m_b.id, alt_rule);
 }

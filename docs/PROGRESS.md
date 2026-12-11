@@ -100,7 +100,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Fix vertically stretched buttons (`height: 32px`) in `PageHeader` and cards; remove all demo banners and display `"Symling (DEMO MODE)"` in titlebar when `--demo` is active
   - `Symlinks`: compact single-line Explorer-style rows (no colored pill badges), `Scan` + `Add custom` in `PageHeader`, hide empty roots by default (`Show empty roots` in `View`), keep roots with `<= 5` folders non-collapsible (configurable in `4.4g`)
   - `Installer`: keep empty roots visible, remove inline root-editing controls (moved to `Settings` in `4.4g`)
-- [ ] **4.4f `Watchers` Global `Configure rules` & Per-Folder `Rules` Split**
+- [x] **4.4f `Watchers` Global `Configure rules` & Per-Folder `Rules` Split**
   - Remove `Scan` from `Watchers` header; add **`Configure rules`** button in `PageHeader` for global rule CRUD (create, rename, edit parameters, delete)
   - Per-folder **`Rules (N)`** button opens a modal to enable/disable global rules for that folder and reorder priority (`↑`/`↓`) via `watch_root_rules`
 - [ ] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**

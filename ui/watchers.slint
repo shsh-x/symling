@@ -13,14 +13,15 @@ export struct WatchRootItem {
 export struct SortRuleItem {
     id: int,
     name: string,
-    root-id: int,
-    root-path: string,
-    priority: int,
+    match-kind: int,
     match-kind-text: string,
     pattern: string,
     target-dir: string,
+    action-kind: int,
     action-kind-text: string,
     enabled: bool,
+    assigned: bool,
+    priority: int,
 }
 
 component IconActionButton inherits Rectangle {
@@ -199,7 +200,7 @@ export component WatchersView inherits VerticalLayout {
         }
 
         Text {
-            text: "Toggle folders to include them in scans, check Auto for background monitoring, and configure per-folder auto-sort rules.";
+            text: "Toggle folders to include them in scans, check Auto for background monitoring, and assign auto-sort rules per folder.";
             font-family: Theme.font-text;
             font-size: 12px;
             color: Theme.text-secondary;

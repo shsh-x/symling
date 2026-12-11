@@ -28,9 +28,9 @@ pub fn match_rule(
     }
 
     let rules = db.list_sort_rules_for_root(root_id)?;
-    for rule in rules {
-        if rule.enabled && rule_matches(&rule, entry_path, size_bytes) {
-            return Ok(Some(rule));
+    for entry in rules {
+        if entry.enabled && rule_matches(&entry.rule, entry_path, size_bytes) {
+            return Ok(Some(entry.rule));
         }
     }
 

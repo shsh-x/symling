@@ -166,12 +166,9 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         .add_watch_root(r"C:\Users\Alice\AppData\Local", watch_mode::MANUAL)
         .unwrap();
 
-    // Insert out of priority order, plus a priority tie (50) to verify id ASC tie-break.
     let r_low = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Large folders",
-            root_a,
-            200,
             match_kind::SIZE_GT_MB,
             "500",
             r"D:\SymlingStore\Large",
@@ -179,10 +176,8 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         )
         .unwrap();
     let r_tie1 = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Logs",
-            root_a,
-            50,
             match_kind::FILE_EXT,
             "*.log",
             r"D:\SymlingStore\Logs",
@@ -190,10 +185,8 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         )
         .unwrap();
     let r_high = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Caches",
-            root_a,
-            10,
             match_kind::FOLDER_NAME_GLOB,
             "Cache*",
             "D:/SymlingStore/Caches/",
@@ -201,10 +194,8 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         )
         .unwrap();
     let r_tie2 = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Temp",
-            root_a,
-            50,
             match_kind::FOLDER_NAME_GLOB,
             "Temp*",
             r"D:\SymlingStore\Temp",
@@ -212,10 +203,8 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         )
         .unwrap();
     let r_other = db
-        .add_sort_rule(
+        .add_global_sort_rule(
             "Other root rule",
-            root_b,
-            1,
             match_kind::FOLDER_NAME_GLOB,
             "*",
             r"D:\SymlingStore\Other",
@@ -223,30 +212,51 @@ fn sort_rules_crud_priority_ordering_and_cascade() {
         )
         .unwrap();
 
+    db.assign_rule_to_root(root_a, r_low, true, 200).unwrap();
+    db.assign_rule_to_root(root_a, r_tie1, true, 50).unwrap();
+    db.assign_rule_to_root(root_a, r_high, true, 10).unwrap();
+    db.assign_rule_to_root(root_a, r_tie2, true, 50).unwrap();
+    db.assign_rule_to_root(root_b, r_other, true, 1).unwrap();
+    // Global rules can be reused across multiple roots.
+    db.assign_rule_to_root(root_b, r_high, false, 20).unwrap();
+
     let root_a_rules = db.list_sort_rules_for_root(root_a).unwrap();
-    let ids: Vec<i64> = root_a_rules.iter().map(|r| r.id).collect();
+    let ids: Vec<i64> = root_a_rules.iter().map(|r| r.rule.id).collect();
     assert_eq!(ids, vec![r_high, r_tie1, r_tie2, r_low]);
-    assert_eq!(root_a_rules[0].target_dir, r"D:\SymlingStore\Caches");
+    assert_eq!(root_a_rules[0].rule.target_dir, r"D:\SymlingStore\Caches");
     assert!(root_a_rules.iter().all(|r| r.enabled));
 
     let all_rules = db.list_all_sort_rules().unwrap();
     assert_eq!(all_rules.len(), 5);
 
-    db.set_sort_rule_enabled(r_tie1, false).unwrap();
+    // Update a global rule and verify it reflects in assigned roots.
+    assert!(db
+        .update_global_sort_rule(
+            r_high,
+            "Caches Updated",
+            match_kind::FOLDER_NAME_GLOB,
+            "*Cache*",
+            r"D:\SymlingStore\CachesV2",
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap());
+    let fetched = db.get_sort_rule(r_high).unwrap().unwrap();
+    assert_eq!(fetched.name, "Caches Updated");
+    assert_eq!(fetched.target_dir, r"D:\SymlingStore\CachesV2");
+
+    db.set_root_rule_enabled(root_a, r_tie1, false).unwrap();
     let updated = db.list_sort_rules_for_root(root_a).unwrap();
-    assert!(!updated.iter().find(|r| r.id == r_tie1).unwrap().enabled);
+    assert!(!updated.iter().find(|r| r.rule.id == r_tie1).unwrap().enabled);
 
     assert!(db.remove_sort_rule(r_low).unwrap());
     assert!(!db.remove_sort_rule(r_low).unwrap());
     assert_eq!(db.list_sort_rules_for_root(root_a).unwrap().len(), 3);
 
-    // Deleting root_a must cascade and delete its remaining sort_rules, leaving root_b intact.
+    // Deleting root_a cascades watch_root_rules for root_a, while keeping global sort_rules intact.
     assert!(db.remove_watch_root(root_a).unwrap());
     assert!(db.list_sort_rules_for_root(root_a).unwrap().is_empty());
-
-    let remaining = db.list_all_sort_rules().unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].id, r_other);
+    assert_eq!(db.list_all_sort_rules().unwrap().len(), 4);
+    assert_eq!(db.list_sort_rules_for_root(root_b).unwrap().len(), 2);
 }
 
 #[test]
@@ -256,33 +266,80 @@ fn sort_rules_reorder_recomputes_conflict_free_priorities() {
         .add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::MANUAL)
         .unwrap();
 
-    // Intentionally create rules with duplicate priorities (100, 100, 100).
     let r1 = db
-        .add_sort_rule("Rule 1", root, 100, match_kind::FOLDER_NAME_GLOB, "A*", r"D:\Store\A", action_kind::MOVE_AND_LINK)
+        .add_global_sort_rule("Rule 1", match_kind::FOLDER_NAME_GLOB, "A*", r"D:\Store\A", action_kind::MOVE_AND_LINK)
         .unwrap();
     let r2 = db
-        .add_sort_rule("Rule 2", root, 100, match_kind::FOLDER_NAME_GLOB, "B*", r"D:\Store\B", action_kind::MOVE_ONLY)
+        .add_global_sort_rule("Rule 2", match_kind::FOLDER_NAME_GLOB, "B*", r"D:\Store\B", action_kind::MOVE_ONLY)
         .unwrap();
     let r3 = db
-        .add_sort_rule("Rule 3", root, 100, match_kind::FOLDER_NAME_GLOB, "C*", r"D:\Store\C", action_kind::MOVE_AND_LINK)
+        .add_global_sort_rule("Rule 3", match_kind::FOLDER_NAME_GLOB, "C*", r"D:\Store\C", action_kind::MOVE_AND_LINK)
         .unwrap();
 
+    // Intentionally assign duplicate priorities (100, 100, 100).
+    db.assign_rule_to_root(root, r1, true, 100).unwrap();
+    db.assign_rule_to_root(root, r2, true, 100).unwrap();
+    db.assign_rule_to_root(root, r3, true, 100).unwrap();
+
     // Moving r1 up is a no-op.
-    assert!(!db.reorder_sort_rule(r1, true).unwrap());
+    assert!(!db.reorder_root_sort_rule(root, r1, true).unwrap());
     // Move r3 up -> [r1, r3, r2] with priorities [10, 20, 30].
-    assert!(db.reorder_sort_rule(r3, true).unwrap());
+    assert!(db.reorder_root_sort_rule(root, r3, true).unwrap());
     let rules = db.list_sort_rules_for_root(root).unwrap();
-    let ids: Vec<i64> = rules.iter().map(|r| r.id).collect();
+    let ids: Vec<i64> = rules.iter().map(|r| r.rule.id).collect();
     let prios: Vec<i64> = rules.iter().map(|r| r.priority).collect();
     assert_eq!(ids, vec![r1, r3, r2]);
     assert_eq!(prios, vec![10, 20, 30]);
 
     // Move r1 down -> [r3, r1, r2] with priorities [10, 20, 30].
-    assert!(db.reorder_sort_rule(r1, false).unwrap());
+    assert!(db.reorder_root_sort_rule(root, r1, false).unwrap());
     let rules2 = db.list_sort_rules_for_root(root).unwrap();
-    let ids2: Vec<i64> = rules2.iter().map(|r| r.id).collect();
+    let ids2: Vec<i64> = rules2.iter().map(|r| r.rule.id).collect();
     assert_eq!(ids2, vec![r3, r1, r2]);
     assert_eq!(db.next_sort_rule_priority(root).unwrap(), 40);
+}
+
+#[test]
+fn legacy_sort_rules_table_migrates_to_global_and_join_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("legacy.db");
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE paths (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+             CREATE TABLE watch_roots (id INTEGER PRIMARY KEY AUTOINCREMENT, path_id INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, mode INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, UNIQUE(path_id));
+             CREATE TABLE sort_rules (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL,
+                 root_id INTEGER NOT NULL,
+                 priority INTEGER NOT NULL DEFAULT 100,
+                 match_kind INTEGER NOT NULL,
+                 pattern TEXT NOT NULL,
+                 target_dir TEXT NOT NULL,
+                 action_kind INTEGER NOT NULL DEFAULT 0,
+                 enabled INTEGER NOT NULL DEFAULT 1,
+                 created_at INTEGER NOT NULL
+             );
+             INSERT INTO paths (id, path, created_at) VALUES (1, 'C:\\Downloads', 100);
+             INSERT INTO watch_roots (id, path_id, enabled, mode, created_at) VALUES (1, 1, 1, 0, 100);
+             INSERT INTO sort_rules (id, name, root_id, priority, match_kind, pattern, target_dir, action_kind, enabled, created_at)
+             VALUES (7, 'Legacy ISOs', 1, 25, 1, 'iso', 'D:\\ISOs', 1, 1, 100);",
+        )
+        .unwrap();
+    }
+
+    let db = Db::open(&db_path).unwrap();
+    let global = db.list_all_sort_rules().unwrap();
+    assert_eq!(global.len(), 1);
+    assert_eq!(global[0].id, 7);
+    assert_eq!(global[0].name, "Legacy ISOs");
+
+    let root_rules = db.list_sort_rules_for_root(1).unwrap();
+    assert_eq!(root_rules.len(), 1);
+    assert_eq!(root_rules[0].rule.id, 7);
+    assert_eq!(root_rules[0].priority, 25);
+    assert!(root_rules[0].enabled);
 }
 
 #[test]

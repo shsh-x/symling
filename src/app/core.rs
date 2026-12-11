@@ -79,7 +79,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_theme_index(theme_index);
     sync_system_accent(ui);
     ui.invoke_apply_theme(theme_index);
-    ui.set_sort_rules_dialog_new_target_dir(format!("{effective_target_base}\\Sorted").into());
+    ui.set_global_rules_dialog_new_target_dir(format!("{effective_target_base}\\Sorted").into());
 
     let confirm = ConfirmState::default();
     confirm.bind(ui);

@@ -98,14 +98,19 @@ pub struct WatchRoot {
 pub struct SortRule {
     pub id: i64,
     pub name: String,
-    pub root_id: i64,
-    pub priority: i64,
     pub match_kind: i64,
     pub pattern: String,
     pub target_dir: String,
     pub action_kind: i64,
-    pub enabled: bool,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootSortRule {
+    pub rule: SortRule,
+    pub root_id: i64,
+    pub enabled: bool,
+    pub priority: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +177,7 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
+        migrate_legacy_sort_rules(&conn)?;
         Ok(Self { conn })
     }
 
@@ -496,13 +502,10 @@ impl Db {
         rows.collect()
     }
 
-    /// Adds an auto-sort rule for `root_id`, returning its `sort_rules.id`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_sort_rule(
+    /// Adds a global reusable auto-sort rule, returning its `sort_rules.id`.
+    pub fn add_global_sort_rule(
         &self,
         name: &str,
-        root_id: i64,
-        priority: i64,
         match_kind: i64,
         pattern: &str,
         target_dir: &str,
@@ -511,14 +514,47 @@ impl Db {
         let normalized_target = normalize_path(target_dir);
         let now = now_unix();
         self.conn.execute(
-            "INSERT INTO sort_rules (name, root_id, priority, match_kind, pattern, target_dir, action_kind, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![name, root_id, priority, match_kind, pattern, normalized_target, action_kind, now],
+            "INSERT INTO sort_rules (name, match_kind, pattern, target_dir, action_kind, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![name, match_kind, pattern, normalized_target, action_kind, now],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// Removes a sort rule by `id`. Returns `true` if a row was deleted.
+    /// Updates an existing global auto-sort rule by `id`. Returns `true` if a row was updated.
+    pub fn update_global_sort_rule(
+        &self,
+        id: i64,
+        name: &str,
+        match_kind: i64,
+        pattern: &str,
+        target_dir: &str,
+        action_kind: i64,
+    ) -> Result<bool> {
+        let normalized_target = normalize_path(target_dir);
+        let updated = self.conn.execute(
+            "UPDATE sort_rules
+             SET name = ?1, match_kind = ?2, pattern = ?3, target_dir = ?4, action_kind = ?5
+             WHERE id = ?6",
+            params![name, match_kind, pattern, normalized_target, action_kind, id],
+        )?;
+        Ok(updated > 0)
+    }
+
+    /// Fetches a single global sort rule by `id`, if present.
+    pub fn get_sort_rule(&self, id: i64) -> Result<Option<SortRule>> {
+        self.conn
+            .query_row(
+                "SELECT id, name, match_kind, pattern, target_dir, action_kind, created_at
+                 FROM sort_rules
+                 WHERE id = ?1",
+                params![id],
+                map_sort_rule,
+            )
+            .optional()
+    }
+
+    /// Removes a global sort rule by `id` (cascades to `watch_root_rules`). Returns `true` if deleted.
     pub fn remove_sort_rule(&self, id: i64) -> Result<bool> {
         let deleted = self.conn.execute(
             "DELETE FROM sort_rules WHERE id = ?1",
@@ -527,66 +563,107 @@ impl Db {
         Ok(deleted > 0)
     }
 
-    /// Enables or disables a sort rule by `id`.
-    pub fn set_sort_rule_enabled(&self, id: i64, enabled: bool) -> Result<()> {
+    /// Lists all global sort rules ordered by `id ASC`.
+    pub fn list_all_sort_rules(&self) -> Result<Vec<SortRule>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, match_kind, pattern, target_dir, action_kind, created_at
+             FROM sort_rules
+             ORDER BY id ASC",
+        )?;
+        let rows = stmt.query_map([], map_sort_rule)?;
+        rows.collect()
+    }
+
+    /// Assigns or updates a global rule for `root_id` with the given `enabled` flag and `priority`.
+    pub fn assign_rule_to_root(
+        &self,
+        root_id: i64,
+        rule_id: i64,
+        enabled: bool,
+        priority: i64,
+    ) -> Result<()> {
         let flag = if enabled { 1_i64 } else { 0_i64 };
         self.conn.execute(
-            "UPDATE sort_rules SET enabled = ?1 WHERE id = ?2",
-            params![flag, id],
+            "INSERT INTO watch_root_rules (root_id, rule_id, enabled, priority)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(root_id, rule_id) DO UPDATE SET
+                 enabled = excluded.enabled,
+                 priority = excluded.priority",
+            params![root_id, rule_id, flag, priority],
         )?;
         Ok(())
     }
 
-    /// Lists all sort rules for `root_id` ordered by `priority ASC, id ASC`.
-    pub fn list_sort_rules_for_root(&self, root_id: i64) -> Result<Vec<SortRule>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, name, root_id, priority, match_kind, pattern, target_dir, action_kind, enabled, created_at
-             FROM sort_rules
-             WHERE root_id = ?1
-             ORDER BY priority ASC, id ASC",
+    /// Removes a rule assignment from `root_id`. Returns `true` if a row was deleted.
+    pub fn unassign_rule_from_root(&self, root_id: i64, rule_id: i64) -> Result<bool> {
+        let deleted = self.conn.execute(
+            "DELETE FROM watch_root_rules WHERE root_id = ?1 AND rule_id = ?2",
+            params![root_id, rule_id],
         )?;
-        let rows = stmt.query_map(params![root_id], map_sort_rule)?;
+        Ok(deleted > 0)
+    }
+
+    /// Enables or disables a global rule for `root_id`, creating the assignment if missing.
+    pub fn set_root_rule_enabled(&self, root_id: i64, rule_id: i64, enabled: bool) -> Result<()> {
+        let flag = if enabled { 1_i64 } else { 0_i64 };
+        let updated = self.conn.execute(
+            "UPDATE watch_root_rules SET enabled = ?1 WHERE root_id = ?2 AND rule_id = ?3",
+            params![flag, root_id, rule_id],
+        )?;
+        if updated == 0 && enabled {
+            let prio = self.next_sort_rule_priority(root_id)?;
+            self.assign_rule_to_root(root_id, rule_id, true, prio)?;
+        }
+        Ok(())
+    }
+
+    /// Lists all rules assigned to `root_id` ordered by `watch_root_rules.priority ASC, rule_id ASC`.
+    pub fn list_sort_rules_for_root(&self, root_id: i64) -> Result<Vec<RootSortRule>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT sr.id, sr.name, sr.match_kind, sr.pattern, sr.target_dir, sr.action_kind, sr.created_at,
+                    wrr.root_id, wrr.enabled, wrr.priority
+             FROM watch_root_rules wrr
+             JOIN sort_rules sr ON sr.id = wrr.rule_id
+             WHERE wrr.root_id = ?1
+             ORDER BY wrr.priority ASC, wrr.rule_id ASC",
+        )?;
+        let rows = stmt.query_map(params![root_id], map_root_sort_rule)?;
         rows.collect()
     }
 
-    /// Lists all sort rules across all roots ordered by `root_id ASC, priority ASC, id ASC`.
-    pub fn list_all_sort_rules(&self) -> Result<Vec<SortRule>> {
+    /// Lists all per-root rule assignments across all roots.
+    pub fn list_all_root_sort_rules(&self) -> Result<Vec<RootSortRule>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, root_id, priority, match_kind, pattern, target_dir, action_kind, enabled, created_at
-             FROM sort_rules
-             ORDER BY root_id ASC, priority ASC, id ASC",
+            "SELECT sr.id, sr.name, sr.match_kind, sr.pattern, sr.target_dir, sr.action_kind, sr.created_at,
+                    wrr.root_id, wrr.enabled, wrr.priority
+             FROM watch_root_rules wrr
+             JOIN sort_rules sr ON sr.id = wrr.rule_id
+             ORDER BY wrr.root_id ASC, wrr.priority ASC, wrr.rule_id ASC",
         )?;
-        let rows = stmt.query_map([], map_sort_rule)?;
+        let rows = stmt.query_map([], map_root_sort_rule)?;
         rows.collect()
     }
 
     /// Returns the next conflict-free priority (`max + 10`, or `10` if empty) for `root_id`.
     pub fn next_sort_rule_priority(&self, root_id: i64) -> Result<i64> {
         let max_prio: Option<i64> = self.conn.query_row(
-            "SELECT MAX(priority) FROM sort_rules WHERE root_id = ?1",
+            "SELECT MAX(priority) FROM watch_root_rules WHERE root_id = ?1",
             params![root_id],
             |row| row.get(0),
         )?;
         Ok(max_prio.unwrap_or(0) + 10)
     }
 
-    /// Moves `rule_id` up or down within its `root_id` and recomputes sequential priorities
-    /// (`10, 20, 30, ...`) so priority conflicts cannot occur. Returns `true` if moved.
-    pub fn reorder_sort_rule(&self, rule_id: i64, move_up: bool) -> Result<bool> {
-        let root_id: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT root_id FROM sort_rules WHERE id = ?1",
-                params![rule_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(root_id) = root_id else {
-            return Ok(false);
-        };
-
+    /// Moves `rule_id` up or down within `root_id` and recomputes sequential priorities
+    /// (`10, 20, 30, ...`) in `watch_root_rules`. Returns `true` if moved.
+    pub fn reorder_root_sort_rule(
+        &self,
+        root_id: i64,
+        rule_id: i64,
+        move_up: bool,
+    ) -> Result<bool> {
         let mut rules = self.list_sort_rules_for_root(root_id)?;
-        let Some(idx) = rules.iter().position(|r| r.id == rule_id) else {
+        let Some(idx) = rules.iter().position(|r| r.rule.id == rule_id) else {
             return Ok(false);
         };
         let target_idx = if move_up {
@@ -604,12 +681,12 @@ impl Db {
 
         self.conn.execute_batch("BEGIN IMMEDIATE;")?;
         let update_res = (|| -> Result<()> {
-            let mut stmt = self
-                .conn
-                .prepare("UPDATE sort_rules SET priority = ?1 WHERE id = ?2")?;
-            for (i, rule) in rules.iter().enumerate() {
+            let mut stmt = self.conn.prepare(
+                "UPDATE watch_root_rules SET priority = ?1 WHERE root_id = ?2 AND rule_id = ?3",
+            )?;
+            for (i, entry) in rules.iter().enumerate() {
                 let prio = ((i as i64) + 1) * 10;
-                stmt.execute(params![prio, rule.id])?;
+                stmt.execute(params![prio, root_id, entry.rule.id])?;
             }
             Ok(())
         })();
@@ -746,19 +823,59 @@ fn map_ui_history(row: &rusqlite::Row<'_>) -> Result<UiHistoryEntry> {
     })
 }
 
+fn migrate_legacy_sort_rules(conn: &Connection) -> Result<()> {
+    let has_root_id: bool = conn
+        .prepare("PRAGMA table_info(sort_rules)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(|r| r.ok())
+        .any(|col| col == "root_id");
+    if !has_root_id {
+        return Ok(());
+    }
+
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let res = conn.execute_batch(
+        "BEGIN IMMEDIATE;
+         INSERT OR IGNORE INTO watch_root_rules (root_id, rule_id, enabled, priority)
+         SELECT root_id, id, enabled, priority FROM sort_rules;
+         CREATE TABLE sort_rules_new (
+             id          INTEGER PRIMARY KEY AUTOINCREMENT,
+             name        TEXT NOT NULL,
+             match_kind  INTEGER NOT NULL,
+             pattern     TEXT NOT NULL,
+             target_dir  TEXT NOT NULL,
+             action_kind INTEGER NOT NULL DEFAULT 0,
+             created_at  INTEGER NOT NULL
+         );
+         INSERT INTO sort_rules_new (id, name, match_kind, pattern, target_dir, action_kind, created_at)
+         SELECT id, name, match_kind, pattern, target_dir, action_kind, created_at FROM sort_rules;
+         DROP TABLE sort_rules;
+         ALTER TABLE sort_rules_new RENAME TO sort_rules;
+         COMMIT;",
+    );
+    let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+    res
+}
+
 fn map_sort_rule(row: &rusqlite::Row<'_>) -> Result<SortRule> {
-    let enabled: i64 = row.get(8)?;
     Ok(SortRule {
         id: row.get(0)?,
         name: row.get(1)?,
-        root_id: row.get(2)?,
-        priority: row.get(3)?,
-        match_kind: row.get(4)?,
-        pattern: row.get(5)?,
-        target_dir: row.get(6)?,
-        action_kind: row.get(7)?,
+        match_kind: row.get(2)?,
+        pattern: row.get(3)?,
+        target_dir: row.get(4)?,
+        action_kind: row.get(5)?,
+        created_at: row.get(6)?,
+    })
+}
+
+fn map_root_sort_rule(row: &rusqlite::Row<'_>) -> Result<RootSortRule> {
+    let enabled: i64 = row.get(8)?;
+    Ok(RootSortRule {
+        rule: map_sort_rule(row)?,
+        root_id: row.get(7)?,
         enabled: enabled != 0,
-        created_at: row.get(9)?,
+        priority: row.get(9)?,
     })
 }
 
