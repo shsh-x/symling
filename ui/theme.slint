@@ -15,8 +15,14 @@ export global Theme {
     // Accent (Windows 11 Fluent 2)
     in-out property <bool> has-system-accent: false;
     in-out property <bool> use-system-accent: false;
+    in-out property <bool> system-accent-is-light: false;
     in-out property <color> system-accent: is-dark ? #60cdff : #005fb8;
     out property <color> accent: use-system-accent ? system-accent : (is-dark ? #60cdff : #005fb8);
+    out property <color> accent-hover: is-dark ? accent.darker(0.1) : accent.brighter(0.12);
+    out property <color> accent-pressed: is-dark ? accent.darker(0.2) : accent.darker(0.12);
+    out property <color> accent-foreground: (use-system-accent ? system-accent-is-light : is-dark) ? #000000 : #ffffff;
+    out property <color> control-disabled-bg: is-dark ? #ffffff12 : #00000014;
+    out property <color> control-disabled-fg: is-dark ? #ffffff5c : #0000005c;
 
     // Base Mica-like window surface
     out property <color> mica-bg: is-dark ? #202020 : #f3f3f3;

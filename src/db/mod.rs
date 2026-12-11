@@ -1,6 +1,8 @@
 // Database layer is wired into `engine/` in subsequent tasks.
 #![allow(dead_code)]
 
+pub mod backup;
+
 use rusqlite::{params, Connection, OptionalExtension, Result};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};

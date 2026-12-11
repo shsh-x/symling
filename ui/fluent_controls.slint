@@ -1,0 +1,199 @@
+import { Button, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export component FluentButton inherits Rectangle {
+    in property <string> text: "";
+    in property <image> icon;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    min-width: root.primary ? max(68px, primary-content.preferred-width + 24px) : max(std-btn.min-width, std-btn.preferred-width);
+    preferred-width: root.primary ? max(68px, primary-content.preferred-width + 24px) : std-btn.preferred-width;
+    min-height: 32px;
+    preferred-height: 32px;
+    background: transparent;
+
+    std-btn := Button {
+        visible: !root.primary;
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        icon: root.icon;
+        enabled: !root.primary && root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    primary-rect := Rectangle {
+        visible: root.primary;
+        width: 100%;
+        height: 100%;
+        border-radius: Theme.radius-control;
+        border-width: 1px;
+        border-color: !root.enabled ? transparent : (Theme.is-dark ? #ffffff14 : #00000014);
+        background: !root.enabled ? Theme.control-disabled-bg
+            : primary-touch.pressed ? Theme.accent-pressed
+            : primary-touch.has-hover ? Theme.accent-hover
+            : Theme.accent;
+
+        primary-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            enabled: root.primary && root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => { root.clicked(); }
+        }
+
+        primary-content := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+            alignment: center;
+
+            if root.icon.width > 0: Image {
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                colorize: root.enabled ? Theme.accent-foreground : Theme.control-disabled-fg;
+            }
+
+            if root.text != "": Text {
+                text: root.text;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 500;
+                color: root.enabled ? Theme.accent-foreground : Theme.control-disabled-fg;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+export component FluentSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    min-width: 40px;
+    preferred-width: 40px;
+    horizontal-stretch: 0;
+    min-height: 20px;
+    background: transparent;
+
+    pill := Rectangle {
+        width: 40px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 10px;
+        border-width: root.checked ? 0px : 1px;
+        border-color: !root.enabled ? Theme.control-disabled-fg
+            : switch-touch.has-hover ? Theme.text-primary
+            : Theme.text-secondary;
+        background: !root.enabled ? (root.checked ? Theme.control-disabled-bg : transparent)
+            : root.checked ? (switch-touch.pressed ? Theme.accent-pressed
+                : switch-touch.has-hover ? Theme.accent-hover
+                : Theme.accent)
+            : (switch-touch.pressed ? Theme.subtle-pressed
+                : switch-touch.has-hover ? Theme.subtle-hover
+                : transparent);
+
+        animate background { duration: 120ms; }
+
+        switch-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                root.checked = !root.checked;
+                root.toggled();
+            }
+        }
+
+        // Thumb
+        Rectangle {
+            property <length> thumb-size: switch-touch.has-hover && root.enabled ? 14px : 12px;
+            width: thumb-size;
+            height: thumb-size;
+            border-radius: thumb-size / 2;
+            x: root.checked ? (parent.width - self.width - 4px) : 4px;
+            y: (parent.height - self.height) / 2;
+            background: !root.enabled ? Theme.control-disabled-fg
+                : root.checked ? Theme.accent-foreground
+                : Theme.text-secondary;
+
+            animate x { duration: 120ms; easing: ease-out; }
+            animate width { duration: 100ms; }
+            animate height { duration: 100ms; }
+        }
+    }
+}
+
+export component FluentCheckBox inherits Rectangle {
+    in property <string> text: "";
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    min-height: 24px;
+    min-width: content.preferred-width;
+    background: transparent;
+
+    cb-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    content := HorizontalLayout {
+        spacing: root.text != "" ? 8px : 0px;
+        alignment: start;
+
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: root.checked ? 0px : 1px;
+            border-color: !root.enabled ? Theme.control-disabled-fg
+                : cb-touch.has-hover ? Theme.text-primary
+                : Theme.text-secondary;
+            background: !root.enabled ? (root.checked ? Theme.control-disabled-bg : transparent)
+                : root.checked ? (cb-touch.pressed ? Theme.accent-pressed
+                    : cb-touch.has-hover ? Theme.accent-hover
+                    : Theme.accent)
+                : (cb-touch.pressed ? Theme.subtle-pressed
+                    : cb-touch.has-hover ? Theme.subtle-hover
+                    : transparent);
+
+            animate background { duration: 100ms; }
+
+            if root.checked: Image {
+                source: @image-url("assets/icons/checkmark.svg");
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: root.enabled ? Theme.accent-foreground : Theme.control-disabled-fg;
+            }
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            color: root.enabled ? Theme.text-primary : Theme.control-disabled-fg;
+            vertical-alignment: center;
+        }
+    }
+}

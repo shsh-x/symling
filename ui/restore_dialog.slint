@@ -1,0 +1,296 @@
+import { ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { FluentButton } from "fluent_controls.slint";
+import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
+
+export struct RestoreDriveGroup {
+    source-drive: string,
+    target-drive: string,
+    target-index: int,
+    drive-exists: bool,
+    item-count: int,
+}
+
+export struct RestorePathItem {
+    id: int,
+    category: string,
+    label: string,
+    original-path: string,
+    mapped-path: string,
+    source-drive: string,
+    drive-valid: bool,
+}
+
+export component RestoreDialog inherits Rectangle {
+    in-out property <bool> is-open: false;
+    in property <string> summary-text: "";
+    in property <[string]> available-drives: [];
+    in property <[RestoreDriveGroup]> drive-groups: [];
+    in property <[RestorePathItem]> path-items: [];
+    in property <bool> can-apply: false;
+    in property <bool> is-busy: false;
+    in property <string> error-message: "";
+
+    callback drive-remap-changed(string, int);
+    callback item-path-changed(int, string);
+    callback item-browse-requested(int);
+    callback apply-clicked();
+    callback cancel-clicked();
+
+    if root.is-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.overlay-dim;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+    }
+
+    if root.is-open: Rectangle {
+        width: 680px;
+        height: min(620px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.flyout-bg;
+        border-color: Theme.flyout-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.is-dark ? #00000099 : #00000033;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            VerticalLayout {
+                spacing: 4px;
+
+                Text {
+                    text: "Restore Backup";
+                    font-family: Theme.font-display;
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: root.summary-text != "" ? root.summary-text : "Verify and remap drives and root paths before applying.";
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            // Drive mapping groups
+            if root.drive-groups.length > 0: VerticalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: "Drive Mapping";
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                for grp in root.drive-groups: Rectangle {
+                    height: 40px;
+                    background: Theme.card-bg;
+                    border-color: grp.drive-exists ? Theme.content-border : (Theme.is-dark ? #ff99a466 : #c42b1c66);
+                    border-width: 1px;
+                    border-radius: 6px;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                text: grp.source-drive + "\\  →";
+                                font-family: Theme.font-text;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Palette.foreground;
+                                vertical-alignment: center;
+                            }
+
+                            ComboBox {
+                                model: root.available-drives;
+                                current-index: grp.target-index;
+                                width: 120px;
+                                enabled: !root.is-busy;
+                                selected => {
+                                    root.drive-remap-changed(grp.source-drive, self.current-index);
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                text: grp.item-count + (grp.item-count == 1 ? " path" : " paths");
+                                font-family: Theme.font-text;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: grp.drive-exists ? "Ready" : "Missing drive";
+                                font-family: Theme.font-text;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: grp.drive-exists ? (Theme.is-dark ? #6ccb5f : #0f7b0f) : (Theme.is-dark ? #ff99a4 : #c42b1c);
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Per-item paths
+            Text {
+                text: "Paths (" + root.path-items.length + ")";
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Palette.alternate-background;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: 6px;
+                clip: true;
+
+                ScrollView {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        if root.path-items.length == 0: Text {
+                            text: "No filesystem paths in this backup.";
+                            font-family: Theme.font-text;
+                            font-size: 12.5px;
+                            color: Theme.text-secondary;
+                        }
+
+                        for item in root.path-items: Rectangle {
+                            background: Theme.card-bg;
+                            border-color: item.drive-valid ? Theme.content-border : (Theme.is-dark ? #ff99a466 : #c42b1c66);
+                            border-width: 1px;
+                            border-radius: 4px;
+
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 4px;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: item.category + " · " + item.label;
+                                        font-family: Theme.font-text;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Palette.foreground;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    Text {
+                                        text: item.drive-valid ? "Confirmed" : "Invalid drive";
+                                        font-family: Theme.font-text;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        color: item.drive-valid ? (Theme.is-dark ? #6ccb5f : #0f7b0f) : (Theme.is-dark ? #ff99a4 : #c42b1c);
+                                    }
+                                }
+
+                                if item.original-path != item.mapped-path: Text {
+                                    text: "Original: " + item.original-path;
+                                    font-family: Theme.font-text;
+                                    font-size: 11px;
+                                    color: Theme.text-tertiary;
+                                    overflow: elide;
+
+                                    TooltipArea {
+                                        tooltip-text: item.original-path;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+
+                                    LineEdit {
+                                        text: item.mapped-path;
+                                        horizontal-stretch: 1;
+                                        enabled: !root.is-busy;
+                                        edited(txt) => {
+                                            root.item-path-changed(item.id, txt);
+                                        }
+                                    }
+
+                                    FluentButton {
+                                        text: "Browse...";
+                                        height: 30px;
+                                        enabled: !root.is-busy;
+                                        clicked => {
+                                            root.item-browse-requested(item.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.error-message != "": Text {
+                text: root.error-message;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.is-dark ? #ff99a4 : #c42b1c;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                FluentButton {
+                    text: "Apply Restore";
+                    primary: true;
+                    height: 32px;
+                    enabled: root.can-apply && !root.is-busy;
+                    clicked => { root.apply-clicked(); }
+                }
+
+                FluentButton {
+                    text: "Cancel";
+                    height: 32px;
+                    enabled: !root.is-busy;
+                    clicked => { root.cancel-clicked(); }
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,5 @@
-import { Button, CheckBox, ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 import { SortRuleItem } from "watchers.slint";
@@ -61,7 +62,7 @@ component FolderRuleCard inherits Rectangle {
         spacing: 10px;
         alignment: space-between;
 
-        CheckBox {
+        FluentCheckBox {
             checked: root.item.enabled;
             enabled: !root.busy;
             toggled => {
@@ -329,7 +330,7 @@ export component SortRulesDialog inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
 
-                Button {
+                FluentButton {
                     text: "Close";
                     height: 32px;
                     clicked => { root.close-clicked(); }
@@ -473,7 +474,7 @@ export component GlobalRulesDialog inherits Rectangle {
                             color: Palette.foreground;
                         }
 
-                        if root.editing-rule-id > 0: Button {
+                        if root.editing-rule-id > 0: FluentButton {
                             text: "Cancel edit";
                             height: 26px;
                             enabled: !root.is-busy;
@@ -532,7 +533,7 @@ export component GlobalRulesDialog inherits Rectangle {
                             enabled: !root.is-busy;
                         }
 
-                        Button {
+                        FluentButton {
                             text: "Browse...";
                             height: 32px;
                             enabled: !root.is-busy;
@@ -541,7 +542,7 @@ export component GlobalRulesDialog inherits Rectangle {
                             }
                         }
 
-                        Button {
+                        FluentButton {
                             text: root.editing-rule-id > 0 ? "Save rule" : "Add rule";
                             height: 32px;
                             primary: true;
@@ -572,7 +573,7 @@ export component GlobalRulesDialog inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
 
-                Button {
+                FluentButton {
                     text: "Close";
                     height: 32px;
                     clicked => { root.close-clicked(); }

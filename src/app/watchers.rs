@@ -29,7 +29,9 @@ pub(crate) fn bind_watcher_callbacks(
         let Some(picked) = pick_folder_native("Select a folder to watch") else {
             return;
         };
-        let mode = if ui.get_settings_advanced_mode() {
+        let mode = if ui.get_settings_advanced_mode()
+            && ui.get_settings_default_watcher_mode_index() == 1
+        {
             watch_mode::ACTIVE_WATCHER
         } else {
             watch_mode::MANUAL

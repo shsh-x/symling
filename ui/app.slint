@@ -1,4 +1,5 @@
-import { Button, CheckBox, Palette, ScrollView } from "std-widgets.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
+import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { NavBar } from "navbar.slint";
@@ -13,8 +14,9 @@ import { TooltipOverlay } from "tooltip.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
 import { ContextMenu } from "context_menu.slint";
 import { MoveDialog } from "move_dialog.slint";
+import { RestoreDialog, RestoreDriveGroup, RestorePathItem } from "restore_dialog.slint";
 
-export { Theme, DiskInfo, DriveSourceDot, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem, HistoryTxItem, HistoryUiItem }
+export { Theme, DiskInfo, DriveSourceDot, SymlinkRootItem, SymlinkFolderItem, WatchRootItem, SortRuleItem, InstallerRootItem, InstallDetectedItem, HistoryTxItem, HistoryUiItem, RestoreDriveGroup, RestorePathItem }
 
 component PageHeader inherits Rectangle {
     in property <string> title;
@@ -101,14 +103,31 @@ export component AppWindow inherits Window {
 
     // Settings state
     in-out property <string> settings-default-target-dir: "";
+    in-out property <[string]> settings-installer-watch-roots: [];
     in-out property <bool> settings-auto-start-watchers: true;
+    in-out property <int> settings-auto-scan-mode-index: 0;
+    in-out property <int> settings-auto-scan-interval-index: 1;
     in-out property <bool> settings-confirm-destructive-actions: true;
+    in-out property <bool> settings-stop-installer-watch-on-exit: true;
+    in-out property <int> settings-default-watcher-mode-index: 0;
     in-out property <bool> settings-advanced-mode: false;
+    in-out property <bool> settings-launch-on-startup: false;
+    in-out property <bool> settings-start-minimized: false;
     in-out property <bool> settings-collapse-small-roots: false;
     in-out property <int> settings-theme-index: 0;
     in-out property <string> settings-db-path: "";
     in-out property <string> settings-app-version: "";
     in-out property <string> settings-status-message: "";
+
+    // RestoreDialog state
+    in-out property <bool> restore-dialog-open: false;
+    in-out property <string> restore-dialog-summary: "";
+    in-out property <[string]> restore-dialog-available-drives: [];
+    in-out property <[RestoreDriveGroup]> restore-dialog-drive-groups: [];
+    in-out property <[RestorePathItem]> restore-dialog-path-items: [];
+    in-out property <bool> restore-dialog-can-apply: false;
+    in-out property <bool> restore-dialog-is-busy: false;
+    in-out property <string> restore-dialog-error: "";
 
     public function apply-theme(index: int) {
         Palette.color-scheme = index == 1 ? ColorScheme.light
@@ -178,10 +197,26 @@ export component AppWindow inherits Window {
     callback reveal-in-explorer-requested(string);
     callback add-custom-link-requested();
     callback save-default-target-dir(string);
+    callback browse-default-target-dir();
+    callback add-installer-watch-root();
+    callback remove-installer-watch-root(string);
+    callback reset-installer-watch-roots();
     callback toggle-auto-start-watchers(bool);
+    callback auto-scan-changed(int, int);
+    callback toggle-collapse-small-roots(bool);
     callback toggle-confirm-destructive-actions(bool);
+    callback toggle-stop-installer-watch-on-exit(bool);
+    callback default-watcher-mode-changed(int);
     callback toggle-advanced-mode(bool);
+    callback toggle-launch-on-startup(bool);
+    callback toggle-start-minimized(bool);
     callback theme-changed(int);
+    callback export-backup-requested(bool, bool, bool, bool, bool, bool);
+    callback import-backup-requested();
+    callback restore-drive-remap-changed(string, int);
+    callback restore-item-path-changed(int, string);
+    callback restore-item-browse-requested(int);
+    callback restore-apply-requested();
     callback add-watch-root-requested();
     callback toggle-watch-root-enabled-requested(int, bool);
     callback toggle-watch-root-mode-requested(int, bool);
@@ -263,7 +298,7 @@ export component AppWindow inherits Window {
                             : nav.active-index == 5 ? "History"
                             : "Settings";
 
-                        if nav.active-index == 0: Button {
+                        if nav.active-index == 0: FluentButton {
                             text: "Scan";
                             enabled: !root.symlinks-is-busy;
                             height: 32px;
@@ -274,7 +309,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 0: Button {
+                        if nav.active-index == 0: FluentButton {
                             text: "Add custom";
                             enabled: !root.symlinks-is-busy;
                             height: 32px;
@@ -285,7 +320,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 0: Button {
+                        if nav.active-index == 0: FluentButton {
                             text: "View";
                             icon: @image-url("assets/icons/view.svg");
                             height: 32px;
@@ -296,7 +331,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 1: Button {
+                        if nav.active-index == 1: FluentButton {
                             text: "Configure rules";
                             enabled: !root.watchers-is-busy;
                             height: 32px;
@@ -307,7 +342,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 1: Button {
+                        if nav.active-index == 1: FluentButton {
                             text: "Add folder";
                             primary: true;
                             enabled: !root.watchers-is-busy;
@@ -319,7 +354,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 2: Button {
+                        if nav.active-index == 2: FluentButton {
                             text: "Launch installer";
                             primary: true;
                             enabled: !root.installer-is-busy && !root.installer-session-active;
@@ -331,7 +366,7 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if nav.active-index == 5: Button {
+                        if nav.active-index == 5: FluentButton {
                             text: "Refresh";
                             enabled: !root.history-is-busy;
                             height: 32px;
@@ -411,22 +446,44 @@ export component AppWindow inherits Window {
                             }
 
                             if nav.active-index == 4: SettingsView {
-                                default-target-dir <=> root.settings-default-target-dir;
-                                auto-start-watchers <=> root.settings-auto-start-watchers;
-                                confirm-destructive-actions <=> root.settings-confirm-destructive-actions;
-                                advanced-mode <=> root.settings-advanced-mode;
                                 theme-index <=> root.settings-theme-index;
+                                advanced-mode <=> root.settings-advanced-mode;
+                                launch-on-startup <=> root.settings-launch-on-startup;
+                                start-minimized <=> root.settings-start-minimized;
+                                default-target-dir <=> root.settings-default-target-dir;
+                                installer-watch-roots: root.settings-installer-watch-roots;
+                                auto-start-watchers <=> root.settings-auto-start-watchers;
+                                auto-scan-mode-index <=> root.settings-auto-scan-mode-index;
+                                auto-scan-interval-index <=> root.settings-auto-scan-interval-index;
+                                collapse-small-roots <=> root.settings-collapse-small-roots;
+                                confirm-destructive-actions <=> root.settings-confirm-destructive-actions;
+                                stop-installer-watch-on-exit <=> root.settings-stop-installer-watch-on-exit;
+                                default-watcher-mode-index <=> root.settings-default-watcher-mode-index;
                                 db-path: root.settings-db-path;
                                 app-version: root.settings-app-version;
                                 status-message: root.settings-status-message;
-                                save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
-                                toggle-auto-start-watchers(enabled) => { root.toggle-auto-start-watchers(enabled); }
-                                toggle-confirm-destructive-actions(enabled) => { root.toggle-confirm-destructive-actions(enabled); }
-                                toggle-advanced-mode(enabled) => { root.toggle-advanced-mode(enabled); }
                                 theme-changed(idx) => {
                                     root.apply-theme(idx);
                                     root.theme-changed(idx);
                                 }
+                                toggle-advanced-mode(enabled) => { root.toggle-advanced-mode(enabled); }
+                                toggle-launch-on-startup(enabled) => { root.toggle-launch-on-startup(enabled); }
+                                toggle-start-minimized(enabled) => { root.toggle-start-minimized(enabled); }
+                                save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
+                                browse-default-target-dir => { root.browse-default-target-dir(); }
+                                add-installer-watch-root => { root.add-installer-watch-root(); }
+                                remove-installer-watch-root(p) => { root.remove-installer-watch-root(p); }
+                                reset-installer-watch-roots => { root.reset-installer-watch-roots(); }
+                                toggle-auto-start-watchers(enabled) => { root.toggle-auto-start-watchers(enabled); }
+                                auto-scan-changed(mode-idx, interval-idx) => { root.auto-scan-changed(mode-idx, interval-idx); }
+                                toggle-collapse-small-roots(enabled) => { root.toggle-collapse-small-roots(enabled); }
+                                toggle-confirm-destructive-actions(enabled) => { root.toggle-confirm-destructive-actions(enabled); }
+                                toggle-stop-installer-watch-on-exit(enabled) => { root.toggle-stop-installer-watch-on-exit(enabled); }
+                                default-watcher-mode-changed(idx) => { root.default-watcher-mode-changed(idx); }
+                                export-backup-requested(s, w, sr, wl, h, cl) => {
+                                    root.export-backup-requested(s, w, sr, wl, h, cl);
+                                }
+                                import-backup-requested => { root.import-backup-requested(); }
                             }
 
                             if nav.active-index == 5: HistoryView {
@@ -479,17 +536,17 @@ export component AppWindow inherits Window {
                 padding: 10px;
                 spacing: 6px;
 
-                CheckBox {
+                FluentCheckBox {
                     text: "Show Linked";
                     checked <=> root.symlinks-show-linked;
                 }
 
-                CheckBox {
+                FluentCheckBox {
                     text: "Show Whitelisted";
                     checked <=> root.symlinks-show-whitelisted;
                 }
 
-                CheckBox {
+                FluentCheckBox {
                     text: "Show empty roots";
                     checked <=> root.symlinks-show-empty-roots;
                 }
@@ -563,6 +620,22 @@ export component AppWindow inherits Window {
         remove-rule-requested(id) => { root.remove-global-rule-requested(id); }
         browse-target-dir-requested => { root.global-rules-browse-target-dir-requested(); }
         close-clicked => { root.global-rules-dialog-open = false; }
+    }
+
+    RestoreDialog {
+        is-open <=> root.restore-dialog-open;
+        summary-text: root.restore-dialog-summary;
+        available-drives: root.restore-dialog-available-drives;
+        drive-groups: root.restore-dialog-drive-groups;
+        path-items: root.restore-dialog-path-items;
+        can-apply: root.restore-dialog-can-apply;
+        is-busy: root.restore-dialog-is-busy;
+        error-message: root.restore-dialog-error;
+        drive-remap-changed(src-drv, idx) => { root.restore-drive-remap-changed(src-drv, idx); }
+        item-path-changed(id, path) => { root.restore-item-path-changed(id, path); }
+        item-browse-requested(id) => { root.restore-item-browse-requested(id); }
+        apply-clicked => { root.restore-apply-requested(); }
+        cancel-clicked => { root.restore-dialog-open = false; }
     }
 
     ConfirmDialog {

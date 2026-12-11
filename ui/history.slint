@@ -1,4 +1,5 @@
-import { Button, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { FluentButton } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
@@ -165,7 +166,7 @@ component HistoryTxRow inherits Rectangle {
             }
         }
 
-        if root.item.can-undo: Button {
+        if root.item.can-undo: FluentButton {
             text: "Undo";
             enabled: !root.busy;
             height: 32px;
@@ -250,7 +251,7 @@ component HistoryUiRow inherits Rectangle {
             }
         }
 
-        if root.item.can-undo: Button {
+        if root.item.can-undo: FluentButton {
             text: "Undo";
             enabled: !root.busy;
             height: 32px;

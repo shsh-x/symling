@@ -1,4 +1,5 @@
-import { Button, CheckBox, Palette, Switch } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { FluentButton, FluentCheckBox, FluentSwitch } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
@@ -90,7 +91,7 @@ component WatchRootRow inherits Rectangle {
             min-width: 0px;
             spacing: 10px;
 
-            Switch {
+            FluentSwitch {
                 checked: root.item.enabled;
                 enabled: !root.busy;
                 toggled => {
@@ -120,7 +121,7 @@ component WatchRootRow inherits Rectangle {
             spacing: 8px;
             alignment: end;
 
-            CheckBox {
+            FluentCheckBox {
                 text: "Auto";
                 checked: root.item.is-active;
                 enabled: !root.busy;
@@ -129,7 +130,7 @@ component WatchRootRow inherits Rectangle {
                 }
             }
 
-            Button {
+            FluentButton {
                 text: "Rules (" + root.item.rule-count + ")";
                 enabled: !root.busy;
                 height: 32px;

@@ -1,11 +1,14 @@
+use super::backup::bind_backup_callbacks;
 use super::confirm::ConfirmState;
 use super::history::{bind_history_callbacks, refresh_history};
-use super::installer::bind_installer_callbacks;
+use super::installer::{bind_installer_callbacks, set_installer_watch_paths_model};
+use super::picker::pick_folder_native as pick_folder_with_title;
 use super::watchers::{bind_watcher_callbacks, refresh_watchers, sync_watcher};
 use crate::db::{ui_action_kind, Db};
 use crate::engine;
 use crate::engine::history::encode_meta;
 use crate::fs;
+use crate::installer;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
 use crate::{AppWindow, DriveSourceDot, SymlinkFolderItem, SymlinkRootItem, Theme};
 use raw_window_handle::HasWindowHandle;
@@ -28,12 +31,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     ui.set_settings_db_path(db_path.to_string_lossy().into_owned().into());
     ui.set_settings_app_version(env!("CARGO_PKG_VERSION").into());
 
-    let mut effective_target_base = default_target_base;
     let mut auto_start_watchers = true;
-    let mut confirm_destructive = true;
-    let mut advanced_mode = false;
-    let mut collapse_small_roots = false;
-    let mut theme_index = 0i32;
+    let mut auto_scan_mode = 0i32;
 
     if let Ok(db) = Db::open(&db_path) {
         refresh_symlinks_roots(ui, &db);
@@ -41,45 +40,16 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         refresh_watchers(ui, &db);
         refresh_history(ui, &db);
         refresh_disks_summary(ui, &db);
-        if let Ok(Some(saved)) = db.get_setting("default_target_dir") {
-            let trimmed = saved.trim();
-            if !trimmed.is_empty() {
-                effective_target_base = trimmed.to_string();
-            }
-        }
-        if let Ok(Some(val)) = db.get_setting("auto_start_watchers") {
-            auto_start_watchers =
-                !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
-        }
-        if let Ok(Some(val)) = db.get_setting("confirm_destructive_actions") {
-            confirm_destructive =
-                !matches!(val.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no");
-        }
-        if let Ok(Some(val)) = db.get_setting("advanced_mode") {
-            advanced_mode =
-                matches!(val.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
-        }
-        if let Ok(Some(val)) = db.get_setting("collapse_small_roots") {
-            collapse_small_roots =
-                matches!(val.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
-        }
-        if let Ok(Some(val)) = db.get_setting("app_theme") {
-            theme_index = match val.trim().to_ascii_lowercase().as_str() {
-                "light" => 1,
-                "dark" => 2,
-                _ => 0,
-            };
-        }
+        ui.set_settings_default_target_dir(default_target_base.clone().into());
+        refresh_settings_from_db(ui, &db);
+        auto_start_watchers = ui.get_settings_auto_start_watchers();
+        auto_scan_mode = ui.get_settings_auto_scan_mode_index();
+    } else {
+        ui.set_settings_default_target_dir(default_target_base.clone().into());
+        ui.set_global_rules_dialog_new_target_dir(format!("{default_target_base}\\Sorted").into());
+        sync_system_accent(ui);
+        ui.invoke_apply_theme(0);
     }
-    ui.set_settings_default_target_dir(effective_target_base.clone().into());
-    ui.set_settings_auto_start_watchers(auto_start_watchers);
-    ui.set_settings_confirm_destructive_actions(confirm_destructive);
-    ui.set_settings_advanced_mode(advanced_mode);
-    ui.set_settings_collapse_small_roots(collapse_small_roots);
-    ui.set_settings_theme_index(theme_index);
-    sync_system_accent(ui);
-    ui.invoke_apply_theme(theme_index);
-    ui.set_global_rules_dialog_new_target_dir(format!("{effective_target_base}\\Sorted").into());
 
     let confirm = ConfirmState::default();
     confirm.bind(ui);
@@ -93,10 +63,143 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     }
 
     bind_settings_callbacks(ui, &db_path, Arc::clone(&active_watcher), suppression.clone());
+    bind_backup_callbacks(ui, db_path.clone(), Arc::clone(&active_watcher), suppression.clone());
     bind_symlinks_callbacks(ui, &db_path, confirm.clone());
     bind_watcher_callbacks(ui, db_path.clone(), active_watcher.clone(), suppression.clone(), confirm.clone());
     bind_history_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm);
     bind_installer_callbacks(ui, db_path);
+
+    if auto_scan_mode == 1 {
+        ui.invoke_scan_symlinks_requested();
+    }
+}
+
+fn parse_bool_setting(val: &str, default: bool) -> bool {
+    let lower = val.trim().to_ascii_lowercase();
+    if default {
+        !matches!(lower.as_str(), "false" | "0" | "no")
+    } else {
+        matches!(lower.as_str(), "true" | "1" | "yes")
+    }
+}
+
+pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
+    let mut effective_target_base = ui.get_settings_default_target_dir().to_string();
+    if let Ok(Some(saved)) = db.get_setting("default_target_dir") {
+        let trimmed = saved.trim();
+        if !trimmed.is_empty() {
+            effective_target_base = trimmed.to_string();
+        }
+    }
+    let auto_start_watchers = db
+        .get_setting("auto_start_watchers")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, true))
+        .unwrap_or(true);
+    let confirm_destructive = db
+        .get_setting("confirm_destructive_actions")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, true))
+        .unwrap_or(true);
+    let stop_installer_exit = db
+        .get_setting("stop_installer_watch_on_exit")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, true))
+        .unwrap_or(true);
+    let advanced_mode = db
+        .get_setting("advanced_mode")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, false))
+        .unwrap_or(false);
+    let launch_on_startup = db
+        .get_setting("launch_on_startup")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, false))
+        .unwrap_or(false);
+    let start_minimized = launch_on_startup
+        && db
+            .get_setting("start_minimized")
+            .ok()
+            .flatten()
+            .map(|v| parse_bool_setting(&v, false))
+            .unwrap_or(false);
+    let collapse_small_roots = db
+        .get_setting("collapse_small_roots")
+        .ok()
+        .flatten()
+        .map(|v| parse_bool_setting(&v, false))
+        .unwrap_or(false);
+    let theme_index = db
+        .get_setting("app_theme")
+        .ok()
+        .flatten()
+        .map(|v| match v.trim().to_ascii_lowercase().as_str() {
+            "light" => 1,
+            "dark" => 2,
+            _ => 0,
+        })
+        .unwrap_or(0);
+    let auto_scan_mode_index = db
+        .get_setting("auto_scan_mode")
+        .ok()
+        .flatten()
+        .map(|v| match v.trim().to_ascii_lowercase().as_str() {
+            "on_launch" => 1,
+            "periodic" => 2,
+            _ => 0,
+        })
+        .unwrap_or(0);
+    let auto_scan_interval_index = db
+        .get_setting("auto_scan_interval_mins")
+        .ok()
+        .flatten()
+        .map(|v| match v.trim() {
+            "15" => 0,
+            "60" => 2,
+            "360" => 3,
+            _ => 1,
+        })
+        .unwrap_or(1);
+    let default_watcher_mode_index = db
+        .get_setting("default_watcher_mode")
+        .ok()
+        .flatten()
+        .map(|v| match v.trim().to_ascii_lowercase().as_str() {
+            "auto" | "1" => 1,
+            _ => 0,
+        })
+        .unwrap_or(0);
+
+    let install_roots = installer::load_install_watch_roots(db);
+    let install_root_strs: Vec<SharedString> = install_roots
+        .iter()
+        .map(|p| SharedString::from(p.to_string_lossy().into_owned()))
+        .collect();
+    ui.set_settings_installer_watch_roots(ModelRc::from(Rc::new(VecModel::from(
+        install_root_strs,
+    ))));
+    set_installer_watch_paths_model(ui, &install_roots);
+
+    ui.set_settings_default_target_dir(effective_target_base.clone().into());
+    ui.set_settings_auto_start_watchers(auto_start_watchers);
+    ui.set_settings_auto_scan_mode_index(auto_scan_mode_index);
+    ui.set_settings_auto_scan_interval_index(auto_scan_interval_index);
+    ui.set_settings_confirm_destructive_actions(confirm_destructive);
+    ui.set_settings_stop_installer_watch_on_exit(stop_installer_exit);
+    ui.set_settings_default_watcher_mode_index(default_watcher_mode_index);
+    ui.set_settings_advanced_mode(advanced_mode);
+    ui.set_settings_launch_on_startup(launch_on_startup);
+    ui.set_settings_start_minimized(start_minimized);
+    ui.set_settings_collapse_small_roots(collapse_small_roots);
+    ui.set_settings_theme_index(theme_index);
+    sync_system_accent(ui);
+    ui.invoke_apply_theme(theme_index);
+    ui.set_global_rules_dialog_new_target_dir(format!("{effective_target_base}\\Sorted").into());
 }
 
 fn bind_settings_callbacks(
@@ -214,6 +317,185 @@ fn bind_settings_callbacks(
             sync_dwm_theme(&ui);
             ui.set_settings_status_message(format!("Theme set to {val}.").into());
         }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_browse_default_target_dir(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        if let Some(picked) = pick_folder_with_title("Select Default Storage Root") {
+            ui.set_settings_default_target_dir(picked.into());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_add_installer_watch_root(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Some(picked) = pick_folder_with_title("Select Installer Watched Root") else {
+            return;
+        };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_settings_status_message("Failed to open database.".into());
+            return;
+        };
+        let mut roots = installer::load_install_watch_roots(&db);
+        let picked_path = PathBuf::from(&picked);
+        if !roots
+            .iter()
+            .any(|r| r.to_string_lossy().eq_ignore_ascii_case(&picked))
+        {
+            roots.push(picked_path);
+            if let Err(err) = installer::save_install_watch_roots(&db, &roots) {
+                ui.set_settings_status_message(format!("Failed to save paths: {err}").into());
+                return;
+            }
+        }
+        refresh_settings_from_db(&ui, &db);
+        ui.set_settings_status_message(format!("Added installer watched root: {picked}").into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_remove_installer_watch_root(move |path_str| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_settings_status_message("Failed to open database.".into());
+            return;
+        };
+        let mut roots = installer::load_install_watch_roots(&db);
+        roots.retain(|r| !r.to_string_lossy().eq_ignore_ascii_case(path_str.as_str()));
+        if let Err(err) = installer::save_install_watch_roots(&db, &roots) {
+            ui.set_settings_status_message(format!("Failed to remove path: {err}").into());
+            return;
+        }
+        refresh_settings_from_db(&ui, &db);
+        ui.set_settings_status_message(format!("Removed installer watched root: {path_str}").into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_reset_installer_watch_roots(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let Ok(db) = Db::open(&db_p) else {
+            ui.set_settings_status_message("Failed to open database.".into());
+            return;
+        };
+        let defaults = installer::default_install_watch_roots();
+        if let Err(err) = installer::save_install_watch_roots(&db, &defaults) {
+            ui.set_settings_status_message(format!("Failed to reset paths: {err}").into());
+            return;
+        }
+        refresh_settings_from_db(&ui, &db);
+        ui.set_settings_status_message("Reset installer watched roots to defaults.".into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_launch_on_startup(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("launch_on_startup", val);
+            if !enabled {
+                let _ = db.set_setting("start_minimized", "false");
+                ui.set_settings_start_minimized(false);
+            }
+        }
+        ui.set_settings_status_message(
+            if enabled {
+                "Launch on startup enabled."
+            } else {
+                "Launch on startup disabled."
+            }
+            .into(),
+        );
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_start_minimized(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("start_minimized", val);
+        }
+        ui.set_settings_status_message(
+            if enabled {
+                "Start minimized enabled."
+            } else {
+                "Start minimized disabled."
+            }
+            .into(),
+        );
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_auto_scan_changed(move |mode_idx, interval_idx| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let mode_str = match mode_idx {
+            1 => "on_launch",
+            2 => "periodic",
+            _ => "manual",
+        };
+        let mins_str = match interval_idx {
+            0 => "15",
+            2 => "60",
+            3 => "360",
+            _ => "30",
+        };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("auto_scan_mode", mode_str);
+            let _ = db.set_setting("auto_scan_interval_mins", mins_str);
+        }
+        ui.set_settings_status_message(format!("Auto-scan updated ({mode_str}).").into());
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_collapse_small_roots(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("collapse_small_roots", val);
+        }
+        ui.set_settings_status_message(
+            if enabled {
+                "Small roots (< 5 folders) can now be collapsed."
+            } else {
+                "Small roots (< 5 folders) stay expanded."
+            }
+            .into(),
+        );
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_stop_installer_watch_on_exit(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if enabled { "true" } else { "false" };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("stop_installer_watch_on_exit", val);
+        }
+        ui.set_settings_status_message(
+            if enabled {
+                "Installer watch will stop automatically on process exit."
+            } else {
+                "Installer watch will wait for manual Finish & Review."
+            }
+            .into(),
+        );
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_default_watcher_mode_changed(move |idx| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        let val = if idx == 1 { "auto" } else { "manual" };
+        if let Ok(db) = Db::open(&db_p) {
+            let _ = db.set_setting("default_watcher_mode", val);
+        }
+        ui.set_settings_status_message(format!("Default watcher mode set to {val}.").into());
     });
 }
 
@@ -864,6 +1146,8 @@ pub(crate) fn sync_system_accent(ui: &AppWindow) {
     let theme = ui.global::<Theme>();
     if let Some((r, g, b)) = crate::win11::get_system_accent_rgb() {
         theme.set_system_accent(slint::Color::from_rgb_u8(r, g, b));
+        let luma = 0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32);
+        theme.set_system_accent_is_light(luma > 150.0);
         theme.set_has_system_accent(true);
     } else {
         theme.set_has_system_accent(false);

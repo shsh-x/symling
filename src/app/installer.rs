@@ -247,10 +247,14 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
                 let _ = ui_poll.upgrade_in_event_loop(move |ui| {
                     if ui.get_installer_session_active() {
                         ui.set_installer_session_exited(true);
-                        ui.set_installer_session_status_text(
-                            "Installer process exited. Click Finish & Review to inspect changes."
-                                .into(),
-                        );
+                        if ui.get_settings_stop_installer_watch_on_exit() {
+                            ui.invoke_installer_finish_review_requested();
+                        } else {
+                            ui.set_installer_session_status_text(
+                                "Installer process exited. Click Finish & Review to inspect changes."
+                                    .into(),
+                            );
+                        }
                     }
                 });
                 break;

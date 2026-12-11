@@ -405,3 +405,144 @@ fn ui_history_record_list_and_revert() {
     let fetched = db.get_ui_history(id2).unwrap().unwrap();
     assert!(fetched.reverted);
 }
+
+#[test]
+fn backup_export_json_roundtrip_all_categories() {
+    use super::backup::{BackupData, BackupSelection};
+
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("default_target_dir", r"D:\SymlingStore").unwrap();
+    db.set_setting("advanced_mode", "true").unwrap();
+
+    let root_id = db.add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::ACTIVE_WATCHER).unwrap();
+    let rule_id = db
+        .add_global_sort_rule(
+            "Installers",
+            match_kind::FILE_EXT,
+            "exe",
+            r"E:\Archive\Installers",
+            action_kind::MOVE_ONLY,
+        )
+        .unwrap();
+    db.assign_rule_to_root(root_id, rule_id, true, 10).unwrap();
+    db.add_whitelist(r"C:\Users\Alice\AppData\Local\Microsoft", true, "System").unwrap();
+    db.add_custom_redirect(r"C:\Games\ModPack", r"E:\SymlingStore\ModPack").unwrap();
+    db.record_ui_history(
+        ui_action_kind::ADD_WATCH_ROOT,
+        "Added root",
+        r"C:\Users\Alice\Downloads",
+        "",
+    )
+    .unwrap();
+
+    let tx_id = db.create_tx(tx_kind::MOVE_AND_LINK).unwrap();
+    db.update_tx_status(tx_id, tx_status::COMMITTED).unwrap();
+
+    let backup = db.export_backup(&BackupSelection::default()).unwrap();
+    let json = backup.to_json();
+    let parsed = BackupData::from_json(&json).unwrap();
+
+    assert_eq!(parsed.version, 1);
+    assert_eq!(parsed.settings.as_ref().unwrap().len(), 2);
+    assert_eq!(parsed.watchers.as_ref().unwrap().len(), 1);
+    assert_eq!(parsed.sort_rules.as_ref().unwrap().len(), 1);
+    assert_eq!(parsed.sort_rules.as_ref().unwrap()[0].assignments.len(), 1);
+    assert_eq!(parsed.whitelist.as_ref().unwrap().len(), 1);
+    assert_eq!(parsed.custom_links.as_ref().unwrap().len(), 1);
+    assert_eq!(parsed.history.as_ref().unwrap().txs.len(), 1);
+    assert_eq!(parsed.history.as_ref().unwrap().ui_history.len(), 1);
+}
+
+#[test]
+fn backup_selective_export_omits_unchecked() {
+    use super::backup::{BackupData, BackupSelection};
+
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("app_theme", "dark").unwrap();
+    db.add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::MANUAL).unwrap();
+    db.add_whitelist(r"C:\Users\Alice\AppData\Roaming\Safe", false, "").unwrap();
+
+    let sel = BackupSelection {
+        settings: true,
+        watchers: false,
+        sort_rules: false,
+        whitelist: true,
+        history: false,
+        custom_links: false,
+    };
+    let backup = db.export_backup(&sel).unwrap();
+    let json = backup.to_json();
+    let parsed = BackupData::from_json(&json).unwrap();
+
+    assert!(parsed.settings.is_some());
+    assert!(parsed.whitelist.is_some());
+    assert!(parsed.watchers.is_none());
+    assert!(parsed.sort_rules.is_none());
+    assert!(parsed.history.is_none());
+    assert!(parsed.custom_links.is_none());
+}
+
+#[test]
+fn backup_drive_validation_and_remap_apply() {
+    use super::backup::{
+        remap_drive_prefix, validate_backup_against_drives, BackupData, BackupSelection,
+    };
+    use std::collections::HashMap;
+
+    let src_db = Db::open_in_memory().unwrap();
+    src_db.set_setting("default_target_dir", r"E:\SymlingStore").unwrap();
+    let root_id = src_db.add_watch_root(r"C:\Users\Alice\Downloads", watch_mode::ACTIVE_WATCHER).unwrap();
+    let rule_id = src_db
+        .add_global_sort_rule(
+            "Archives",
+            match_kind::FILE_EXT,
+            "zip",
+            r"E:\SymlingStore\Archives",
+            action_kind::MOVE_AND_LINK,
+        )
+        .unwrap();
+    src_db.assign_rule_to_root(root_id, rule_id, true, 5).unwrap();
+    src_db.add_custom_redirect(r"C:\Games\Skyrim", r"E:\SymlingStore\Skyrim").unwrap();
+
+    let backup = src_db.export_backup(&BackupSelection::default()).unwrap();
+    let parsed = BackupData::from_json(&backup.to_json()).unwrap();
+    let entries = parsed.collect_paths();
+
+    let avail = vec!["C:".to_string(), "D:".to_string()];
+    let validations = validate_backup_against_drives(&entries, &avail);
+    let c_val = validations.iter().find(|v| v.source_drive == "C:").unwrap();
+    let e_val = validations.iter().find(|v| v.source_drive == "E:").unwrap();
+    assert!(c_val.drive_exists);
+    assert_eq!(c_val.target_drive, "C:");
+    assert!(!e_val.drive_exists);
+    assert_eq!(e_val.target_drive, "");
+
+    // Remap E: -> D:
+    let mut path_map = HashMap::new();
+    for e in &entries {
+        if e.source_drive == "E:" {
+            path_map.insert(
+                e.original_path.clone(),
+                remap_drive_prefix(&e.original_path, "E:", "D:"),
+            );
+        } else {
+            path_map.insert(e.original_path.clone(), e.original_path.clone());
+        }
+    }
+
+    let dst_db = Db::open_in_memory().unwrap();
+    let summary = dst_db.apply_backup(&parsed, &path_map).unwrap();
+    assert_eq!(summary.settings_restored, 1);
+    assert_eq!(summary.watchers_restored, 1);
+    assert_eq!(summary.sort_rules_restored, 1);
+    assert_eq!(summary.custom_links_restored, 1);
+
+    assert_eq!(
+        dst_db.get_setting("default_target_dir").unwrap().as_deref(),
+        Some(r"D:\SymlingStore")
+    );
+    let rules = dst_db.list_all_sort_rules().unwrap();
+    assert_eq!(rules[0].target_dir, r"D:\SymlingStore\Archives");
+    let links = dst_db.list_custom_redirects().unwrap();
+    assert_eq!(links[0].dst_path, r"D:\SymlingStore\Skyrim");
+}

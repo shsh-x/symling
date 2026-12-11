@@ -103,7 +103,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4f `Watchers` Global `Configure rules` & Per-Folder `Rules` Split**
   - Remove `Scan` from `Watchers` header; add **`Configure rules`** button in `PageHeader` for global rule CRUD (create, rename, edit parameters, delete)
   - Per-folder **`Rules (N)`** button opens a modal to enable/disable global rules for that folder and reorder priority (`↑`/`↓`) via `watch_root_rules`
-- [ ] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**
+- [x] **4.4g `Settings` Reorganization, `Backup & Restore` & WinUI 3 Accents**
   - Categorize `Settings` (`General` -> `Storage & Paths` -> `Behavior` -> `Backup & Restore`), add `Installer` watched-roots editor, `Allow collapsing roots with < 5 folders`, auto-scan conditions, `Launch on startup` + `Start minimized` (gated by startup), and selective Backup + drive-mapping Restore wizard
   - Fix `Button` (`primary`), `CheckBox`, and `Switch` so they follow `Theme.accent` across `Auto`, `Light`, and `Dark` modes
 - [ ] **4.4h Code Architecture & Readability Refactor**

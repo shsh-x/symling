@@ -1,51 +1,161 @@
-import { Button, ComboBox, LineEdit, Palette, Switch } from "std-widgets.slint";
+import { ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { FluentButton, FluentCheckBox, FluentSwitch } from "fluent_controls.slint";
 import { Theme } from "theme.slint";
 import { TooltipArea } from "tooltip.slint";
 
+component SettingsSectionHeader inherits Text {
+    font-family: Theme.font-display;
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+component SettingsCard inherits Rectangle {
+    background: Palette.alternate-background;
+    border-color: Theme.content-border;
+    border-width: 1px;
+    border-radius: 6px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        @children
+    }
+}
+
+component SettingsDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.content-border;
+}
+
+component SettingsToggleRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> description;
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    spacing: 12px;
+    alignment: space-between;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+
+        Text {
+            text: root.title;
+            font-family: Theme.font-text;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: root.enabled ? Palette.foreground : Theme.control-disabled-fg;
+        }
+
+        Text {
+            text: root.description;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: root.enabled ? Theme.text-secondary : Theme.control-disabled-fg;
+            wrap: word-wrap;
+        }
+    }
+
+    FluentSwitch {
+        checked <=> root.checked;
+        enabled: root.enabled;
+        toggled => {
+            root.toggled(self.checked);
+        }
+    }
+}
+
 export component SettingsView inherits VerticalLayout {
-    in-out property <string> default-target-dir: "";
-    in-out property <bool> auto-start-watchers: true;
-    in-out property <bool> confirm-destructive-actions: true;
-    in-out property <bool> advanced-mode: false;
+    // General
     in-out property <int> theme-index: 0; // 0 = Auto, 1 = Light, 2 = Dark
+    in-out property <bool> advanced-mode: false;
+    in-out property <bool> launch-on-startup: false;
+    in-out property <bool> start-minimized: false;
+
+    // Storage & Paths
+    in-out property <string> default-target-dir: "";
     in property <string> default-link-kind-label: "NTFS Junction (No Admin required)";
+    in-out property <[string]> installer-watch-roots: [];
+
+    // Behavior
+    in-out property <bool> auto-start-watchers: true;
+    in-out property <int> auto-scan-mode-index: 0; // 0 = Manual, 1 = On launch, 2 = Periodic
+    in-out property <int> auto-scan-interval-index: 1; // 0 = 15m, 1 = 30m, 2 = 1h, 3 = 6h
+    in-out property <bool> collapse-small-roots: false;
+    in-out property <bool> confirm-destructive-actions: true;
+    in-out property <bool> stop-installer-watch-on-exit: true;
+    in-out property <int> default-watcher-mode-index: 0; // 0 = Manual, 1 = Auto
+
+    // Backup & Restore
+    in-out property <bool> backup-include-settings: true;
+    in-out property <bool> backup-include-watchers: true;
+    in-out property <bool> backup-include-sort-rules: true;
+    in-out property <bool> backup-include-whitelist: true;
+    in-out property <bool> backup-include-history: true;
+    in-out property <bool> backup-include-custom-links: true;
+
+    // About & Status
     in property <string> db-path: "";
     in property <string> app-version: "";
     in property <string> status-message: "";
 
-    callback save-default-target-dir(string);
-    callback toggle-auto-start-watchers(bool);
-    callback toggle-confirm-destructive-actions(bool);
-    callback toggle-advanced-mode(bool);
     callback theme-changed(int);
+    callback toggle-advanced-mode(bool);
+    callback toggle-launch-on-startup(bool);
+    callback toggle-start-minimized(bool);
+    callback save-default-target-dir(string);
+    callback browse-default-target-dir();
+    callback add-installer-watch-root();
+    callback remove-installer-watch-root(string);
+    callback reset-installer-watch-roots();
+    callback toggle-auto-start-watchers(bool);
+    callback auto-scan-changed(int, int);
+    callback toggle-collapse-small-roots(bool);
+    callback toggle-confirm-destructive-actions(bool);
+    callback toggle-stop-installer-watch-on-exit(bool);
+    callback default-watcher-mode-changed(int);
+    callback export-backup-requested(bool, bool, bool, bool, bool, bool);
+    callback import-backup-requested();
 
     spacing: 16px;
     alignment: start;
 
-    // Storage section
-    Text {
-        text: "Storage";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
-
-    Rectangle {
-        background: Palette.alternate-background;
+    if root.status-message != "": Rectangle {
+        background: Theme.card-bg;
         border-color: Theme.content-border;
         border-width: 1px;
         border-radius: 6px;
 
-        VerticalLayout {
-            padding: 16px;
+        HorizontalLayout {
+            padding: 10px;
+            Text {
+                text: root.status-message;
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // 1. General
+    SettingsSectionHeader { text: "General"; }
+
+    SettingsCard {
+        HorizontalLayout {
             spacing: 12px;
+            alignment: space-between;
 
             VerticalLayout {
+                horizontal-stretch: 1;
                 spacing: 2px;
 
                 Text {
-                    text: "Default target store directory";
+                    text: "App theme";
                     font-family: Theme.font-text;
                     font-size: 13.5px;
                     font-weight: 600;
@@ -53,7 +163,322 @@ export component SettingsView inherits VerticalLayout {
                 }
 
                 Text {
-                    text: "Destination base folder used when moving AppData folders and creating NTFS junctions.";
+                    text: "Auto follows your Windows system light or dark mode and accent color.";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            ComboBox {
+                model: ["Auto (Windows)", "Light", "Dark"];
+                current-index <=> root.theme-index;
+                width: 170px;
+                selected => {
+                    root.theme-changed(self.current-index);
+                }
+            }
+        }
+
+        SettingsDivider {}
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Language";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: "English is active. Russian localization is planned for a future release.";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            ComboBox {
+                model: ["English"];
+                current-index: 0;
+                enabled: false;
+                width: 170px;
+            }
+        }
+
+        SettingsDivider {}
+
+        SettingsToggleRow {
+            title: "Advanced mode";
+            description: "Unlocks the History tab and advanced watcher controls.";
+            checked <=> root.advanced-mode;
+            toggled(val) => { root.toggle-advanced-mode(val); }
+        }
+
+        SettingsDivider {}
+
+        SettingsToggleRow {
+            title: "Launch on startup";
+            description: "Automatically start Symling when you sign in to Windows.";
+            checked <=> root.launch-on-startup;
+            toggled(val) => { root.toggle-launch-on-startup(val); }
+        }
+
+        SettingsDivider {}
+
+        SettingsToggleRow {
+            title: "Start minimized";
+            description: "Start in the background when launched at startup (requires Launch on startup).";
+            checked <=> root.start-minimized;
+            enabled: root.launch-on-startup;
+            toggled(val) => { root.toggle-start-minimized(val); }
+        }
+    }
+
+    // 2. Storage & Paths
+    SettingsSectionHeader { text: "Storage & Paths"; }
+
+    SettingsCard {
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: "Default storage root (SymlingStore)";
+                font-family: Theme.font-text;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Destination base folder used when moving folders and creating NTFS junctions.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            LineEdit {
+                text <=> root.default-target-dir;
+                placeholder-text: "D:\\SymlingStore";
+                horizontal-stretch: 1;
+            }
+
+            FluentButton {
+                text: "Browse...";
+                height: 32px;
+                vertical-stretch: 0;
+                clicked => {
+                    root.browse-default-target-dir();
+                }
+            }
+
+            FluentButton {
+                text: "Save";
+                primary: true;
+                height: 32px;
+                vertical-stretch: 0;
+                clicked => {
+                    root.save-default-target-dir(root.default-target-dir);
+                }
+            }
+        }
+
+        SettingsDivider {}
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Default link type";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: "NTFS junctions redirect folders transparently without requiring administrator privileges.";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            Text {
+                text: root.default-link-kind-label;
+                font-family: Theme.font-text;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+        }
+
+        SettingsDivider {}
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Installer watched roots";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: "Root folders monitored for new subdirectories during Install & Watch sessions.";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                FluentButton {
+                    text: "Add path";
+                    height: 32px;
+                    vertical-stretch: 0;
+                    clicked => {
+                        root.add-installer-watch-root();
+                    }
+                }
+
+                FluentButton {
+                    text: "Reset defaults";
+                    height: 32px;
+                    vertical-stretch: 0;
+                    clicked => {
+                        root.reset-installer-watch-roots();
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            for root-path in root.installer-watch-roots: Rectangle {
+                height: 34px;
+                background: Theme.card-bg;
+                border-color: Theme.content-border;
+                border-width: 1px;
+                border-radius: 4px;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    Text {
+                        text: root-path;
+                        font-family: Theme.font-text;
+                        font-size: 12.5px;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+
+                        TooltipArea {
+                            tooltip-text: root-path;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: rm-touch.pressed ? Theme.subtle-pressed
+                            : rm-touch.has-hover ? Theme.subtle-hover
+                            : transparent;
+
+                        Image {
+                            source: @image-url("assets/icons/delete.svg");
+                            width: 14px;
+                            height: 14px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Theme.text-secondary;
+                        }
+
+                        rm-touch := TooltipArea {
+                            width: 100%;
+                            height: 100%;
+                            tooltip-text: "Remove path";
+                            clicked => {
+                                root.remove-installer-watch-root(root-path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Behavior
+    SettingsSectionHeader { text: "Behavior"; }
+
+    SettingsCard {
+        SettingsToggleRow {
+            title: "Auto-start watchers on launch";
+            description: "Start active folder watchers automatically when Symling launches.";
+            checked <=> root.auto-start-watchers;
+            toggled(val) => { root.toggle-auto-start-watchers(val); }
+        }
+
+        SettingsDivider {}
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Auto-scan condition";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                Text {
+                    text: "Choose when Symlinks roots are scanned automatically.";
                     font-family: Theme.font-text;
                     font-size: 12px;
                     color: Theme.text-secondary;
@@ -64,334 +489,246 @@ export component SettingsView inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
 
-                LineEdit {
-                    text <=> root.default-target-dir;
-                    placeholder-text: "D:\\SymlingStore";
-                    horizontal-stretch: 1;
+                ComboBox {
+                    model: ["Manual only", "On launch", "Periodic interval"];
+                    current-index <=> root.auto-scan-mode-index;
+                    width: 160px;
+                    selected => {
+                        root.auto-scan-changed(self.current-index, root.auto-scan-interval-index);
+                    }
                 }
 
-                Button {
-                    text: "Save";
-                    primary: true;
-                    height: 32px;
-                    vertical-stretch: 0;
-                    y: (parent.height - self.height) / 2;
-                    clicked => {
-                        root.save-default-target-dir(root.default-target-dir);
+                if root.auto-scan-mode-index == 2: ComboBox {
+                    model: ["Every 15 min", "Every 30 min", "Every 1 hour", "Every 6 hours"];
+                    current-index <=> root.auto-scan-interval-index;
+                    width: 140px;
+                    selected => {
+                        root.auto-scan-changed(root.auto-scan-mode-index, self.current-index);
                     }
                 }
             }
+        }
 
-            Rectangle {
-                height: 1px;
-                background: Theme.content-border;
-            }
+        SettingsDivider {}
 
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
+        SettingsToggleRow {
+            title: "Allow collapsing roots with < 5 folders";
+            description: "Permit collapsing small watched roots in the Symlinks tree view.";
+            checked <=> root.collapse-small-roots;
+            toggled(val) => { root.toggle-collapse-small-roots(val); }
+        }
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
+        SettingsDivider {}
 
-                    Text {
-                        text: "Default link type";
-                        font-family: Theme.font-text;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
+        SettingsToggleRow {
+            title: "Confirm destructive actions";
+            description: "Prompt for confirmation before moving folders, creating junctions, or rolling back transactions.";
+            checked <=> root.confirm-destructive-actions;
+            toggled(val) => { root.toggle-confirm-destructive-actions(val); }
+        }
 
-                    Text {
-                        text: "NTFS junctions redirect folders transparently without requiring administrator privileges.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
+        SettingsDivider {}
+
+        SettingsToggleRow {
+            title: "Stop installer watch on process exit";
+            description: "Automatically end active Install & Watch monitoring when the installer process exits.";
+            checked <=> root.stop-installer-watch-on-exit;
+            toggled(val) => { root.toggle-stop-installer-watch-on-exit(val); }
+        }
+
+        if root.advanced-mode: SettingsDivider {}
+
+        if root.advanced-mode: HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: "Default watcher mode";
+                    font-family: Theme.font-text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    color: Palette.foreground;
                 }
 
                 Text {
-                    text: root.default-link-kind-label;
+                    text: "Initial mode assigned when adding a new watched folder in Watchers.";
                     font-family: Theme.font-text;
-                    font-size: 12.5px;
-                    font-weight: 600;
+                    font-size: 12px;
                     color: Theme.text-secondary;
-                    vertical-alignment: center;
+                    wrap: word-wrap;
                 }
             }
 
-            if root.status-message != "": Text {
-                text: root.status-message;
+            ComboBox {
+                model: ["Manual", "Auto"];
+                current-index <=> root.default-watcher-mode-index;
+                width: 140px;
+                selected => {
+                    root.default-watcher-mode-changed(self.current-index);
+                }
+            }
+        }
+    }
+
+    // 4. Backup & Restore
+    SettingsSectionHeader { text: "Backup & Restore"; }
+
+    SettingsCard {
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: "Export & Import configuration";
+                font-family: Theme.font-text;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: "Select which data to include in a compact JSON backup, or import a backup with drive-letter validation.";
                 font-family: Theme.font-text;
                 font-size: 12px;
                 color: Theme.text-secondary;
                 wrap: word-wrap;
             }
         }
-    }
 
-    // Behavior & Safety section
-    Text {
-        text: "Behavior & Safety";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
+        HorizontalLayout {
+            spacing: 20px;
 
-    Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
 
-        VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-
-                    Text {
-                        text: "Auto-start background watchers";
-                        font-family: Theme.font-text;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
-
-                    Text {
-                        text: "Start active folder watchers automatically when Symling launches.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
+                FluentCheckBox {
+                    text: "Settings";
+                    checked <=> root.backup-include-settings;
                 }
-
-                Switch {
-                    checked <=> root.auto-start-watchers;
-                    toggled => {
-                        root.toggle-auto-start-watchers(self.checked);
-                    }
+                FluentCheckBox {
+                    text: "Watchers";
+                    checked <=> root.backup-include-watchers;
+                }
+                FluentCheckBox {
+                    text: "Sort Rules";
+                    checked <=> root.backup-include-sort-rules;
                 }
             }
 
-            Rectangle {
-                height: 1px;
-                background: Theme.content-border;
-            }
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
 
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-
-                    Text {
-                        text: "Confirm destructive actions";
-                        font-family: Theme.font-text;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
-
-                    Text {
-                        text: "Prompt for confirmation before moving folders, creating junctions, or rolling back transactions.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
+                FluentCheckBox {
+                    text: "Whitelist";
+                    checked <=> root.backup-include-whitelist;
                 }
-
-                Switch {
-                    checked <=> root.confirm-destructive-actions;
-                    toggled => {
-                        root.toggle-confirm-destructive-actions(self.checked);
-                    }
+                FluentCheckBox {
+                    text: "History";
+                    checked <=> root.backup-include-history;
                 }
-            }
-
-            Rectangle {
-                height: 1px;
-                background: Theme.content-border;
-            }
-
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-
-                    Text {
-                        text: "Advanced mode";
-                        font-family: Theme.font-text;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
-
-                    Text {
-                        text: "Default new watched folders to Auto mode and enable advanced controls.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
-                }
-
-                Switch {
-                    checked <=> root.advanced-mode;
-                    toggled => {
-                        root.toggle-advanced-mode(self.checked);
-                    }
+                FluentCheckBox {
+                    text: "Custom Links & Symlinks";
+                    checked <=> root.backup-include-custom-links;
                 }
             }
         }
-    }
 
-    // Appearance section
-    Text {
-        text: "Appearance";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
 
-    Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-
-                    Text {
-                        text: "App theme";
-                        font-family: Theme.font-text;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
-
-                    Text {
-                        text: "Auto follows your Windows system light or dark mode.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                        wrap: word-wrap;
-                    }
+            FluentButton {
+                text: "Export Backup...";
+                primary: true;
+                height: 32px;
+                enabled: root.backup-include-settings
+                    || root.backup-include-watchers
+                    || root.backup-include-sort-rules
+                    || root.backup-include-whitelist
+                    || root.backup-include-history
+                    || root.backup-include-custom-links;
+                clicked => {
+                    root.export-backup-requested(
+                        root.backup-include-settings,
+                        root.backup-include-watchers,
+                        root.backup-include-sort-rules,
+                        root.backup-include-whitelist,
+                        root.backup-include-history,
+                        root.backup-include-custom-links,
+                    );
                 }
+            }
 
-                ComboBox {
-                    model: ["Auto (Windows)", "Light", "Dark"];
-                    current-index <=> root.theme-index;
-                    width: 170px;
-                    selected => {
-                        root.theme-changed(self.current-index);
-                    }
+            FluentButton {
+                text: "Import & Restore...";
+                height: 32px;
+                clicked => {
+                    root.import-backup-requested();
                 }
             }
         }
     }
 
     // About section
-    Text {
-        text: "About";
-        font-family: Theme.font-display;
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
+    SettingsSectionHeader { text: "About"; }
 
-    Rectangle {
-        background: Palette.alternate-background;
-        border-color: Theme.content-border;
-        border-width: 1px;
-        border-radius: 6px;
-
-        VerticalLayout {
-            padding: 16px;
+    SettingsCard {
+        HorizontalLayout {
             spacing: 12px;
+            alignment: space-between;
 
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                Text {
-                    text: "Database";
-                    font-family: Theme.font-text;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    vertical-alignment: center;
-                }
-
-                Text {
-                    text: root.db-path;
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-
-                    TooltipArea {
-                        tooltip-text: root.db-path;
-                    }
-                }
+            Text {
+                text: "Database";
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
             }
 
-            Rectangle {
-                height: 1px;
-                background: Theme.content-border;
+            Text {
+                text: root.db-path;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+
+                TooltipArea {
+                    tooltip-text: root.db-path;
+                }
+            }
+        }
+
+        SettingsDivider {}
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: space-between;
+
+            Text {
+                text: "Version";
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+                vertical-alignment: center;
             }
 
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: space-between;
-
-                Text {
-                    text: "Version";
-                    font-family: Theme.font-text;
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: Palette.foreground;
-                    vertical-alignment: center;
-                }
-
-                Text {
-                    text: root.app-version;
-                    font-family: Theme.font-text;
-                    font-size: 12px;
-                    color: Theme.text-secondary;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
+            Text {
+                text: root.app-version;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                horizontal-alignment: right;
+                vertical-alignment: center;
             }
         }
     }
