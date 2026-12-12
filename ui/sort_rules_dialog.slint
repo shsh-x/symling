@@ -61,9 +61,9 @@ component FolderRuleCard inherits Rectangle {
     HorizontalLayout {
         padding: 10px;
         spacing: 10px;
-        alignment: space-between;
 
         FluentCheckBox {
+            horizontal-stretch: 0;
             checked: root.item.enabled;
             enabled: !root.busy;
             toggled => {
@@ -87,6 +87,8 @@ component FolderRuleCard inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: root.item.name;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
 
@@ -99,6 +101,8 @@ component FolderRuleCard inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: parent.text;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
         }
@@ -143,7 +147,6 @@ component GlobalRuleCard inherits Rectangle {
     HorizontalLayout {
         padding: 10px;
         spacing: 10px;
-        alignment: space-between;
 
         VerticalLayout {
             horizontal-stretch: 1;
@@ -161,6 +164,8 @@ component GlobalRuleCard inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: root.item.name;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
 
@@ -173,6 +178,8 @@ component GlobalRuleCard inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: parent.text;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
 
@@ -185,6 +192,8 @@ component GlobalRuleCard inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: parent.text;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
         }
@@ -238,6 +247,8 @@ export component SortRulesDialog inherits ModalDialog {
 
         TooltipArea {
             tooltip-text: root.root-path;
+            only-when-truncated: true;
+            is-truncated: parent.preferred-width > parent.width;
         }
     }
 
@@ -303,6 +314,7 @@ export component SortRulesDialog inherits ModalDialog {
 export component GlobalRulesDialog inherits ModalDialog {
     in-out property <[SortRuleItem]> rules: [];
     in-out property <bool> is-busy: false;
+    in-out property <bool> builder-open: false;
 
     in-out property <int> editing-rule-id: 0;
     in-out property <string> new-name: "";
@@ -317,109 +329,213 @@ export component GlobalRulesDialog inherits ModalDialog {
     callback browse-target-dir-requested();
     callback close-clicked();
 
-    title: "Global Auto-Sort Rules";
+    title: root.builder-open
+        ? (root.editing-rule-id > 0 ? "Edit Auto-Sort Rule" : "New Auto-Sort Rule")
+        : "Global Auto-Sort Rules";
     dialog-width: 640px;
-    close-requested => { root.close-clicked(); }
-
-    Text {
-        text: "Create, edit, or delete reusable rules. Enable and prioritize them per watched folder.";
-        font-family: Theme.font-text;
-        font-size: 12px;
-        color: Theme.text-secondary;
-        wrap: word-wrap;
+    close-requested => {
+        root.builder-open = false;
+        root.close-clicked();
     }
 
-    if root.rules.length == 0: Rectangle {
-                background: Palette.alternate-background;
-                border-color: Theme.content-border;
-                border-width: 1px;
-                border-radius: 6px;
+    // Step 1: Saved global rules list
+    if !root.builder-open: VerticalLayout {
+        spacing: 12px;
 
+        Text {
+            text: "Create, edit, or delete reusable rules. Enable and prioritize them per watched folder.";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        if root.rules.length == 0: Rectangle {
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            HorizontalLayout {
+                padding: 16px;
+
+                Text {
+                    text: "No global auto-sort rules yet. Click + New rule below to create one.";
+                    font-family: Theme.font-text;
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                }
+            }
+        }
+
+        if root.rules.length > 0: ScrollView {
+            height: min(340px, rules-col.preferred-height);
+
+            rules-col := VerticalLayout {
+                spacing: 6px;
+
+                for rule in root.rules: GlobalRuleCard {
+                    item: rule;
+                    is-editing: false;
+                    busy: root.is-busy;
+                    edit-requested => {
+                        root.editing-rule-id = rule.id;
+                        root.new-name = rule.name;
+                        root.new-match-index = rule.match-kind;
+                        root.new-pattern = rule.pattern;
+                        root.new-target-dir = rule.target-dir;
+                        root.new-action-index = rule.action-kind;
+                        root.error-message = "";
+                        root.builder-open = true;
+                    }
+                    remove-requested => { root.remove-rule-requested(rule.id); }
+                }
+            }
+        }
+
+        if root.error-message != "": Text {
+            text: root.error-message;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.is-dark ? #ff99a4 : #c42b1c;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: space-between;
+
+            FluentButton {
+                text: "+ New rule";
+                primary: true;
+                height: 32px;
+                enabled: !root.is-busy;
+                clicked => {
+                    root.editing-rule-id = 0;
+                    root.new-name = "";
+                    root.new-match-index = 0;
+                    root.new-pattern = "";
+                    root.new-action-index = 0;
+                    root.error-message = "";
+                    root.builder-open = true;
+                }
+            }
+
+            FluentButton {
+                text: "Close";
+                height: 32px;
+                clicked => {
+                    root.is-open = false;
+                    root.close-clicked();
+                }
+            }
+        }
+    }
+
+    // Step 2: Spacious Rule Builder
+    if root.builder-open: VerticalLayout {
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            FluentButton {
+                text: "← Back";
+                height: 28px;
+                enabled: !root.is-busy;
+                clicked => {
+                    root.builder-open = false;
+                    root.error-message = "";
+                }
+            }
+
+            Text {
+                text: root.editing-rule-id > 0
+                    ? "Update rule criteria and destination folder."
+                    : "Define a reusable rule to match and sort new folders or files.";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                // Rule name + Action
                 HorizontalLayout {
-                    padding: 14px;
+                    spacing: 10px;
 
-                    Text {
-                        text: "No global auto-sort rules yet. Create one below.";
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-secondary;
-                    }
-                }
-            }
-
-            if root.rules.length > 0: ScrollView {
-                height: min(210px, rules-col.preferred-height);
-
-                rules-col := VerticalLayout {
-                    spacing: 6px;
-
-                    for rule in root.rules: GlobalRuleCard {
-                        item: rule;
-                        is-editing: root.editing-rule-id == rule.id;
-                        busy: root.is-busy;
-                        edit-requested => {
-                            root.editing-rule-id = rule.id;
-                            root.new-name = rule.name;
-                            root.new-match-index = rule.match-kind;
-                            root.new-pattern = rule.pattern;
-                            root.new-target-dir = rule.target-dir;
-                            root.new-action-index = rule.action-kind;
-                            root.error-message = "";
-                        }
-                        remove-requested => { root.remove-rule-requested(rule.id); }
-                    }
-                }
-            }
-
-            Rectangle {
-                background: Palette.alternate-background;
-                border-color: Theme.content-border;
-                border-width: 1px;
-                border-radius: 6px;
-
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 8px;
-
-                    HorizontalLayout {
-                        alignment: space-between;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
 
                         Text {
-                            text: root.editing-rule-id > 0 ? "Edit rule" : "Add rule";
+                            text: "Rule name";
                             font-family: Theme.font-text;
-                            font-size: 12.5px;
+                            font-size: 12px;
                             font-weight: 600;
                             color: Palette.foreground;
                         }
 
-                        if root.editing-rule-id > 0: FluentButton {
-                            text: "Cancel edit";
-                            height: 26px;
+                        LineEdit {
+                            text <=> root.new-name;
+                            placeholder-text: "e.g. Archive Large ISOs";
                             enabled: !root.is-busy;
-                            clicked => {
-                                root.editing-rule-id = 0;
-                                root.new-name = "";
-                                root.new-pattern = "";
-                                root.error-message = "";
-                            }
                         }
                     }
 
-                    HorizontalLayout {
-                        spacing: 8px;
+                    VerticalLayout {
+                        width: 160px;
+                        spacing: 4px;
 
-                        LineEdit {
-                            text <=> root.new-name;
-                            placeholder-text: "Rule name (e.g. Archive Large ISOs)";
-                            horizontal-stretch: 1;
-                            enabled: !root.is-busy;
+                        Text {
+                            text: "Action";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Palette.foreground;
+
+                            TooltipArea {
+                                educational-tooltip: "Move & Link moves the folder and leaves a transparent NTFS junction; Move only relocates without a link.";
+                            }
                         }
 
                         ComboBox {
                             model: ["Move & Link", "Move only"];
                             current-index <=> root.new-action-index;
-                            width: 140px;
                             enabled: !root.is-busy;
+                        }
+                    }
+                }
+
+                // Match condition
+                VerticalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: "Match condition";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+
+                        TooltipArea {
+                            educational-tooltip: root.new-match-index == 0
+                                ? "Glob pattern matched against folder name (e.g. *Cache*, Shader?, Temp*)."
+                                : root.new-match-index == 1
+                                ? "File extension matched case-insensitively (e.g. log, .dmp, *.iso)."
+                                : "Size threshold with operator (>, >=, <, <=) and unit (KB, MB, GB), e.g. >=500MB or <100KB.";
                         }
                     }
 
@@ -427,18 +543,47 @@ export component GlobalRulesDialog inherits ModalDialog {
                         spacing: 8px;
 
                         ComboBox {
-                            model: ["Folder Glob", "File Extension", "Size > MB"];
+                            model: ["Folder Glob", "File Extension", "Size"];
                             current-index <=> root.new-match-index;
-                            width: 150px;
+                            width: 160px;
                             enabled: !root.is-busy;
                         }
 
                         LineEdit {
                             text <=> root.new-pattern;
-                            placeholder-text: "Pattern (e.g. *Cache*, iso, 500)";
+                            placeholder-text: root.new-match-index == 0
+                                ? "e.g. *Cache* or Shader?"
+                                : root.new-match-index == 1
+                                ? "e.g. iso, .dmp, or *.log"
+                                : "e.g. >=500MB, <100KB, or 500";
                             horizontal-stretch: 1;
                             enabled: !root.is-busy;
                         }
+                    }
+
+                    Text {
+                        text: root.new-match-index == 0
+                            ? "Case-insensitive folder name glob. Supports * (any characters) and ? (single character)."
+                            : root.new-match-index == 1
+                            ? "Matches file extension case-insensitively (e.g. log, .dmp, or *.iso)."
+                            : "Supports >, >=, <, <= with KB, MB, or GB (e.g. >=500MB, <100KB). Plain number defaults to > MB.";
+                        font-family: Theme.font-text;
+                        font-size: 11.5px;
+                        color: Theme.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // Target directory
+                VerticalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: "Target directory";
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Palette.foreground;
                     }
 
                     HorizontalLayout {
@@ -446,7 +591,7 @@ export component GlobalRulesDialog inherits ModalDialog {
 
                         LineEdit {
                             text <=> root.new-target-dir;
-                            placeholder-text: "Target directory (e.g. D:\\SymlingStore\\Sorted)";
+                            placeholder-text: "D:\\SymlingStore\\Sorted";
                             horizontal-stretch: 1;
                             enabled: !root.is-busy;
                         }
@@ -459,45 +604,49 @@ export component GlobalRulesDialog inherits ModalDialog {
                                 root.browse-target-dir-requested();
                             }
                         }
-
-                        FluentButton {
-                            text: root.editing-rule-id > 0 ? "Save rule" : "Add rule";
-                            height: 32px;
-                            primary: true;
-                            enabled: !root.is-busy;
-                            clicked => {
-                                root.save-rule-requested(
-                                    root.editing-rule-id,
-                                    root.new-name,
-                                    root.new-match-index,
-                                    root.new-pattern,
-                                    root.new-target-dir,
-                                    root.new-action-index,
-                                );
-                            }
-                        }
                     }
                 }
             }
+        }
 
-            if root.error-message != "": Text {
-                text: root.error-message;
-                font-family: Theme.font-text;
-                font-size: 12px;
-                color: Theme.is-dark ? #ff99a4 : #c42b1c;
-                wrap: word-wrap;
-            }
+        if root.error-message != "": Text {
+            text: root.error-message;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.is-dark ? #ff99a4 : #c42b1c;
+            wrap: word-wrap;
+        }
 
-            HorizontalLayout {
-                alignment: end;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
 
-                FluentButton {
-                    text: "Close";
-                    height: 32px;
-                    clicked => {
-                        root.is-open = false;
-                        root.close-clicked();
-                    }
+            FluentButton {
+                text: "Cancel";
+                height: 32px;
+                enabled: !root.is-busy;
+                clicked => {
+                    root.builder-open = false;
+                    root.error-message = "";
                 }
             }
+
+            FluentButton {
+                text: root.editing-rule-id > 0 ? "Save rule" : "Create rule";
+                height: 32px;
+                primary: true;
+                enabled: !root.is-busy;
+                clicked => {
+                    root.save-rule-requested(
+                        root.editing-rule-id,
+                        root.new-name,
+                        root.new-match-index,
+                        root.new-pattern,
+                        root.new-target-dir,
+                        root.new-action-index,
+                    );
+                }
+            }
+        }
+    }
 }

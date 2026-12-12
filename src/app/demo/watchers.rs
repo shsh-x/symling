@@ -305,6 +305,7 @@ pub(super) fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
     let assign_open_g = Arc::clone(&assignments);
     ui.on_open_global_rules_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_global_rules_dialog_builder_open(false);
         ui.set_global_rules_dialog_editing_id(0);
         ui.set_global_rules_dialog_new_name("".into());
         ui.set_global_rules_dialog_new_pattern("".into());
@@ -330,12 +331,18 @@ pub(super) fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
                 );
                 return;
             }
+            if match_idx == 2 {
+                if let Err(err) = crate::engine::rules::parse_size_pattern(&pattern_str) {
+                    ui.set_global_rules_dialog_error(err.into());
+                    return;
+                }
+            }
             let (Ok(mut g), Ok(a)) = (rules_save.lock(), assign_save.lock()) else {
                 return;
             };
             let match_kind_text = match match_idx {
                 1 => "File Extension",
-                2 => "Size > MB",
+                2 => "Size",
                 _ => "Folder Glob",
             };
             let action_kind_text = match action_idx {
@@ -371,6 +378,7 @@ pub(super) fn setup_demo_watchers(ui: &AppWindow, confirm: ConfirmState) {
                 });
                 ui.set_watchers_status_message(format!("Added global rule: {name_str}.").into());
             }
+            ui.set_global_rules_dialog_builder_open(false);
             ui.set_global_rules_dialog_new_name("".into());
             ui.set_global_rules_dialog_new_pattern("".into());
             ui.set_global_rules_dialog_error("".into());

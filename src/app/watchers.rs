@@ -246,6 +246,7 @@ pub(crate) fn bind_watcher_callbacks(
     let db_p = db_path.clone();
     ui.on_open_global_rules_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_global_rules_dialog_builder_open(false);
         ui.set_global_rules_dialog_editing_id(0);
         ui.set_global_rules_dialog_new_name("".into());
         ui.set_global_rules_dialog_new_pattern("".into());
@@ -275,6 +276,12 @@ pub(crate) fn bind_watcher_callbacks(
                 2 => match_kind::SIZE_GT_MB,
                 _ => match_kind::FOLDER_NAME_GLOB,
             };
+            if match_k == match_kind::SIZE_GT_MB {
+                if let Err(err) = engine::rules::parse_size_pattern(&pattern_str) {
+                    ui.set_global_rules_dialog_error(err.into());
+                    return;
+                }
+            }
             let action_k = match action_idx {
                 1 => action_kind::MOVE_ONLY,
                 _ => action_kind::MOVE_AND_LINK,
@@ -295,6 +302,7 @@ pub(crate) fn bind_watcher_callbacks(
                     action_k,
                 ) {
                     Ok(true) => {
+                        ui.set_global_rules_dialog_builder_open(false);
                         ui.set_global_rules_dialog_editing_id(0);
                         ui.set_global_rules_dialog_new_name("".into());
                         ui.set_global_rules_dialog_new_pattern("".into());
@@ -339,6 +347,7 @@ pub(crate) fn bind_watcher_callbacks(
                 &target_str,
                 &meta,
             );
+            ui.set_global_rules_dialog_builder_open(false);
             ui.set_global_rules_dialog_new_name("".into());
             ui.set_global_rules_dialog_new_pattern("".into());
             ui.set_global_rules_dialog_error("".into());
@@ -452,7 +461,7 @@ pub(crate) fn refresh_watchers(ui: &AppWindow, db: &Db) {
 fn sort_rule_to_item(rule: &SortRule, enabled: bool, assigned: bool, priority: i64) -> SortRuleItem {
     let match_kind_text = match rule.match_kind {
         match_kind::FILE_EXT => "File Extension",
-        match_kind::SIZE_GT_MB => "Size > MB",
+        match_kind::SIZE_GT_MB => "Size",
         _ => "Folder Glob",
     };
     let action_kind_text = match rule.action_kind {

@@ -35,8 +35,8 @@ CREATE TABLE IF NOT EXISTS watch_roots (
 CREATE TABLE IF NOT EXISTS sort_rules (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT NOT NULL,
-    match_kind   INTEGER NOT NULL,             -- 0 = folder_name_glob, 1 = file_ext, 2 = size_gt_mb
-    pattern      TEXT NOT NULL,                -- e.g. "*.log", "Cache*", "500"
+    match_kind   INTEGER NOT NULL,             -- 0 = folder_name_glob, 1 = file_ext, 2 = size (e.g. ">=500MB", "<100KB", or "500" MB)
+    pattern      TEXT NOT NULL,                -- e.g. "*.log", "Cache*", ">=500MB", "500"
     target_dir   TEXT NOT NULL,                -- Destination base directory (e.g. D:\SymlingStore\Caches)
     action_kind  INTEGER NOT NULL DEFAULT 0,   -- 0 = move + create junction, 1 = move only (no link)
     created_at   INTEGER NOT NULL

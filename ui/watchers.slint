@@ -111,6 +111,8 @@ component WatchRootRow inherits Rectangle {
 
                 TooltipArea {
                     tooltip-text: root.item.path;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
         }

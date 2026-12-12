@@ -112,7 +112,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 - [x] **4.4i Unified `FolderTree`, `HeaderToast`, `ModalDialog` (`Esc`), `Disks` Compact View & App Icon**
   - Switch `Symlinks` & `Installer` to unified `FolderTree` (even `32px` rows, crisp `folder_linked_20.svg`), move status banners into animated `HeaderToast`, unify opaque modals with `Esc` (including `ContextMenu` and `View` flyout), use `HeaderButton` in `PageHeader`
   - Compact `Disks` layout (drive icon `drive_filled_20.svg` carries color, type next to name, `%` top-right, progress bar under name, rounded `N from X:` badge at bottom-right); remove `Auto-start watchers` and `Language` row; rename themes (`Auto (System)`, `Light (Blue accent)`, `Dark (Blue accent)`); embed `ui/assets/symling.ico` via `winres` in `build.rs`
-- [ ] **4.4j Two-Step Rule Builder, Dual-Tier Tooltips & First-Run Setup Wizard**
+- [x] **4.4j Two-Step Rule Builder, Dual-Tier Tooltips & First-Run Setup Wizard**
   - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
   - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`
   - 3-step first-run Setup Wizard (Theme -> Default Storage Root -> Starter folders `Scan & Start`)

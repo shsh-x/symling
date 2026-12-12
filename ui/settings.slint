@@ -73,6 +73,7 @@ export component SettingsView inherits VerticalLayout {
     // General
     in-out property <int> theme-index: 0; // 0 = Auto, 1 = Light, 2 = Dark
     in-out property <bool> advanced-mode: false;
+    in-out property <bool> show-educational-tooltips: true;
     in-out property <bool> launch-on-startup: false;
     in-out property <bool> start-minimized: false;
 
@@ -103,6 +104,7 @@ export component SettingsView inherits VerticalLayout {
 
     callback theme-changed(int);
     callback toggle-advanced-mode(bool);
+    callback toggle-show-educational-tooltips(bool);
     callback toggle-launch-on-startup(bool);
     callback toggle-start-minimized(bool);
     callback save-default-target-dir(string);
@@ -167,6 +169,15 @@ export component SettingsView inherits VerticalLayout {
             description: "Unlocks the History tab and advanced watcher controls.";
             checked <=> root.advanced-mode;
             toggled(val) => { root.toggle-advanced-mode(val); }
+        }
+
+        SettingsDivider {}
+
+        SettingsToggleRow {
+            title: "Show educational tooltips";
+            description: "Display helpful hints on controls and settings after hovering briefly (lock, target-path, and truncated-text tooltips stay on).";
+            checked <=> root.show-educational-tooltips;
+            toggled(val) => { root.toggle-show-educational-tooltips(val); }
         }
 
         SettingsDivider {}
@@ -357,6 +368,8 @@ export component SettingsView inherits VerticalLayout {
 
                         TooltipArea {
                             tooltip-text: root-path;
+                            only-when-truncated: true;
+                            is-truncated: parent.preferred-width > parent.width;
                         }
                     }
 
@@ -638,6 +651,8 @@ export component SettingsView inherits VerticalLayout {
 
                 TooltipArea {
                     tooltip-text: root.db-path;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
                 }
             }
         }

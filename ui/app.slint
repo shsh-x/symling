@@ -10,7 +10,8 @@ import { SettingsView } from "settings.slint";
 import { SortRuleItem, WatchRootItem, WatchersView } from "watchers.slint";
 import { GlobalRulesDialog, SortRulesDialog } from "sort_rules_dialog.slint";
 import { InstallerView } from "installer.slint";
-import { TooltipOverlay } from "tooltip.slint";
+import { TooltipOverlay, TooltipState } from "tooltip.slint";
+import { SetupWizard } from "setup_wizard.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
 import { ContextMenu } from "context_menu.slint";
 import { MoveDialog } from "move_dialog.slint";
@@ -35,30 +36,27 @@ component PageHeader inherits Rectangle {
         padding-left: 24px;
         padding-right: 20px;
         spacing: 12px;
-        alignment: space-between;
 
-        HorizontalLayout {
+        Text {
+            text: root.title;
+            font-family: Theme.font-display;
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        HeaderToast {
+            y: (parent.height - self.height) / 2;
+            message: root.toast-message;
+            is-error: root.toast-is-error;
+            dismissed => { root.toast-dismissed(); }
+        }
+
+        Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
-            spacing: 12px;
-            alignment: start;
-
-            Text {
-                text: root.title;
-                font-family: Theme.font-display;
-                font-size: 20px;
-                font-weight: 600;
-                color: Theme.text-primary;
-                vertical-alignment: center;
-                horizontal-stretch: 0;
-            }
-
-            HeaderToast {
-                y: (parent.height - self.height) / 2;
-                message: root.toast-message;
-                is-error: root.toast-is-error;
-                dismissed => { root.toast-dismissed(); }
-            }
         }
 
         // Right-aligned slot for page action buttons
@@ -134,6 +132,7 @@ export component AppWindow inherits Window {
     in-out property <bool> settings-stop-installer-watch-on-exit: true;
     in-out property <int> settings-default-watcher-mode-index: 0;
     in-out property <bool> settings-advanced-mode: false;
+    in-out property <bool> settings-show-educational-tooltips: true;
     in-out property <bool> settings-launch-on-startup: false;
     in-out property <bool> settings-start-minimized: false;
     in-out property <bool> settings-collapse-small-roots: false;
@@ -159,6 +158,10 @@ export component AppWindow inherits Window {
         Theme.use-system-accent = (index == 0 && Theme.has-system-accent);
     }
 
+    public function navigate-to(index: int) {
+        nav.active-index = index;
+    }
+
     // Watchers state
     in-out property <[WatchRootItem]> watchers-roots: [];
     in-out property <bool> watchers-is-busy: false;
@@ -173,6 +176,7 @@ export component AppWindow inherits Window {
 
     // GlobalRulesDialog state
     in-out property <bool> global-rules-dialog-open: false;
+    in-out property <bool> global-rules-dialog-builder-open: false;
     in-out property <[SortRuleItem]> global-rules-dialog-rules: [];
     in-out property <int> global-rules-dialog-editing-id: 0;
     in-out property <string> global-rules-dialog-new-name: "";
@@ -197,6 +201,20 @@ export component AppWindow inherits Window {
     in-out property <[HistoryUiItem]> history-ui-items: [];
     in-out property <bool> history-is-busy: false;
     in-out property <string> history-status-message: "";
+
+    // SetupWizard state
+    in-out property <bool> setup-wizard-open: false;
+    in-out property <int> setup-wizard-step: 0;
+    in-out property <int> setup-wizard-theme-index: 0;
+    in-out property <string> setup-wizard-store-root: "";
+    in-out property <bool> setup-wizard-include-roaming: true;
+    in-out property <bool> setup-wizard-include-local: true;
+    in-out property <[string]> setup-wizard-custom-folders: [];
+    in-out property <string> setup-wizard-error: "";
+
+    // Global HeaderToast state (persists across tab switches)
+    in-out property <string> active-toast-message: "";
+    in-out property <bool> active-toast-is-error: false;
 
     // ConfirmDialog state
     in-out property <bool> confirm-open: false;
@@ -230,6 +248,7 @@ export component AppWindow inherits Window {
     callback toggle-stop-installer-watch-on-exit(bool);
     callback default-watcher-mode-changed(int);
     callback toggle-advanced-mode(bool);
+    callback toggle-show-educational-tooltips(bool);
     callback toggle-launch-on-startup(bool);
     callback toggle-start-minimized(bool);
     callback theme-changed(int);
@@ -261,11 +280,48 @@ export component AppWindow inherits Window {
     callback confirm-primary-clicked();
     callback confirm-secondary-clicked();
     callback confirm-cancel-clicked();
+    callback setup-wizard-browse-store-root();
+    callback setup-wizard-add-custom-folder();
+    callback setup-wizard-remove-custom-folder(string);
+    callback setup-wizard-finish(int, string, bool, bool);
+    callback setup-wizard-skip();
+
+    changed symlinks-status-banner => {
+        if (self.symlinks-status-banner != "") {
+            self.active-toast-message = self.symlinks-status-banner;
+        }
+    }
+
+    changed watchers-status-message => {
+        if (self.watchers-status-message != "") {
+            self.active-toast-message = self.watchers-status-message;
+        }
+    }
+
+    changed installer-status-message => {
+        self.active-toast-message = self.installer-status-message;
+    }
+
+    changed history-status-message => {
+        if (self.history-status-message != "") {
+            self.active-toast-message = self.history-status-message;
+        }
+    }
+
+    changed settings-status-message => {
+        if (self.settings-status-message != "") {
+            self.active-toast-message = self.settings-status-message;
+        }
+    }
 
     changed settings-advanced-mode => {
         if (!self.settings-advanced-mode && nav.active-index == 4) {
             nav.active-index = 5;
         }
+    }
+
+    changed settings-show-educational-tooltips => {
+        TooltipState.show-educational = self.settings-show-educational-tooltips;
     }
 
     title: "Symling";
@@ -319,18 +375,15 @@ export component AppWindow inherits Window {
                             : nav.active-index == 3 ? "Disks"
                             : nav.active-index == 4 ? "History"
                             : "Settings";
-                        toast-message: nav.active-index == 0 ? root.symlinks-status-banner
-                            : nav.active-index == 1 ? root.watchers-status-message
-                            : nav.active-index == 2 ? root.installer-status-message
-                            : nav.active-index == 4 ? root.history-status-message
-                            : nav.active-index == 5 ? root.settings-status-message
-                            : "";
+                        toast-message: root.active-toast-message;
+                        toast-is-error: root.active-toast-is-error;
                         toast-dismissed => {
-                            if (nav.active-index == 0) { root.symlinks-status-banner = ""; }
-                            else if (nav.active-index == 1) { root.watchers-status-message = ""; }
-                            else if (nav.active-index == 2) { root.installer-status-message = ""; }
-                            else if (nav.active-index == 4) { root.history-status-message = ""; }
-                            else if (nav.active-index == 5) { root.settings-status-message = ""; }
+                            root.active-toast-message = "";
+                            root.symlinks-status-banner = "";
+                            root.watchers-status-message = "";
+                            root.installer-status-message = "";
+                            root.history-status-message = "";
+                            root.settings-status-message = "";
                         }
 
                         if nav.active-index == 0: HeaderButton {
@@ -474,6 +527,7 @@ export component AppWindow inherits Window {
                             if nav.active-index == 5: SettingsView {
                                 theme-index <=> root.settings-theme-index;
                                 advanced-mode <=> root.settings-advanced-mode;
+                                show-educational-tooltips <=> root.settings-show-educational-tooltips;
                                 launch-on-startup <=> root.settings-launch-on-startup;
                                 start-minimized <=> root.settings-start-minimized;
                                 default-target-dir <=> root.settings-default-target-dir;
@@ -491,6 +545,10 @@ export component AppWindow inherits Window {
                                     root.theme-changed(idx);
                                 }
                                 toggle-advanced-mode(enabled) => { root.toggle-advanced-mode(enabled); }
+                                toggle-show-educational-tooltips(enabled) => {
+                                    TooltipState.show-educational = enabled;
+                                    root.toggle-show-educational-tooltips(enabled);
+                                }
                                 toggle-launch-on-startup(enabled) => { root.toggle-launch-on-startup(enabled); }
                                 toggle-start-minimized(enabled) => { root.toggle-start-minimized(enabled); }
                                 save-default-target-dir(dir) => { root.save-default-target-dir(dir); }
@@ -639,6 +697,7 @@ export component AppWindow inherits Window {
 
     GlobalRulesDialog {
         is-open <=> root.global-rules-dialog-open;
+        builder-open <=> root.global-rules-dialog-builder-open;
         rules: root.global-rules-dialog-rules;
         is-busy: root.watchers-is-busy;
         editing-rule-id <=> root.global-rules-dialog-editing-id;
@@ -673,7 +732,7 @@ export component AppWindow inherits Window {
     }
 
     ConfirmDialog {
-        is-open: root.confirm-open;
+        is-open <=> root.confirm-open;
         title: root.confirm-title;
         message: root.confirm-message;
         detail: root.confirm-detail;
@@ -683,6 +742,29 @@ export component AppWindow inherits Window {
         primary-clicked => { root.confirm-primary-clicked(); }
         secondary-clicked => { root.confirm-secondary-clicked(); }
         cancel-clicked => { root.confirm-cancel-clicked(); }
+    }
+
+    SetupWizard {
+        is-open <=> root.setup-wizard-open;
+        step-index <=> root.setup-wizard-step;
+        theme-index <=> root.setup-wizard-theme-index;
+        store-root <=> root.setup-wizard-store-root;
+        include-roaming <=> root.setup-wizard-include-roaming;
+        include-local <=> root.setup-wizard-include-local;
+        custom-folders: root.setup-wizard-custom-folders;
+        error-message <=> root.setup-wizard-error;
+        theme-selected(idx) => {
+            root.settings-theme-index = idx;
+            root.apply-theme(idx);
+            root.theme-changed(idx);
+        }
+        browse-store-root => { root.setup-wizard-browse-store-root(); }
+        add-custom-folder => { root.setup-wizard-add-custom-folder(); }
+        remove-custom-folder(p) => { root.setup-wizard-remove-custom-folder(p); }
+        finish-requested(theme-idx, store, roaming, local) => {
+            root.setup-wizard-finish(theme-idx, store, roaming, local);
+        }
+        skip-requested => { root.setup-wizard-skip(); }
     }
 
     TooltipOverlay {

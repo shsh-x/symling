@@ -2,7 +2,10 @@ import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 export global TooltipState {
+    in-out property <bool> show-educational: true;
     in-out property <bool> visible: false;
+    in-out property <bool> pending: false;
+    in-out property <int> request-id: 0;
     in-out property <string> text: "";
     in-out property <length> target-x: 0px;
     in-out property <length> target-y: 0px;
@@ -11,7 +14,18 @@ export global TooltipState {
 }
 
 export component TooltipArea inherits TouchArea {
+    // Mandatory tooltip (e.g. lock info, -> target_path, or truncated text)
     in property <string> tooltip-text: "";
+    // Educational tooltip (explains what a control or setting does; gated by Settings)
+    in property <string> educational-tooltip: "";
+    // When true, tooltip-text is shown only if the associated text overflows
+    in property <bool> only-when-truncated: false;
+    in property <bool> is-truncated: true;
+
+    private property <string> effective-text: root.tooltip-text != ""
+        ? ((root.only-when-truncated && !root.is-truncated) ? "" : root.tooltip-text)
+        : (TooltipState.show-educational ? root.educational-tooltip : "");
+
     callback right-clicked(length, length);
 
     pointer-event(event) => {
@@ -24,15 +38,20 @@ export component TooltipArea inherits TouchArea {
     }
 
     changed has-hover => {
-        if (self.has-hover && root.tooltip-text != "") {
-            TooltipState.text = root.tooltip-text;
+        if (self.has-hover && root.effective-text != "") {
+            TooltipState.text = root.effective-text;
             TooltipState.target-x = self.absolute-position.x;
             TooltipState.target-y = self.absolute-position.y;
             TooltipState.target-width = self.width;
             TooltipState.target-height = self.height;
-            TooltipState.visible = true;
-        } else if (!self.has-hover && TooltipState.text == root.tooltip-text) {
             TooltipState.visible = false;
+            TooltipState.pending = true;
+            TooltipState.request-id += 1;
+        } else if (!self.has-hover) {
+            if (TooltipState.text == root.effective-text || root.effective-text == "") {
+                TooltipState.pending = false;
+                TooltipState.visible = false;
+            }
         }
     }
 }
@@ -42,6 +61,27 @@ export component TooltipOverlay inherits Rectangle {
     in property <length> window-height: 700px;
 
     private property <length> max-tooltip-width: min(620px, max(200px, root.window-width - 32px));
+    private property <int> current-req: TooltipState.request-id;
+
+    changed current-req => {
+        if (TooltipState.pending) {
+            delay-timer.restart();
+        } else {
+            delay-timer.stop();
+        }
+    }
+
+    delay-timer := Timer {
+        interval: 450ms;
+        running: TooltipState.pending && !TooltipState.visible;
+        triggered => {
+            self.stop();
+            if (TooltipState.pending && TooltipState.text != "") {
+                TooltipState.pending = false;
+                TooltipState.visible = true;
+            }
+        }
+    }
 
     visible: TooltipState.visible && TooltipState.text != "";
     width: min(measure.preferred-width + 24px, root.max-tooltip-width);

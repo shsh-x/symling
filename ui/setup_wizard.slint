@@ -1,0 +1,374 @@
+import { LineEdit, Palette } from "std-widgets.slint";
+import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
+import { Theme } from "theme.slint";
+import { TooltipArea } from "tooltip.slint";
+import { ModalDialog } from "components/modal_dialog.slint";
+
+component ThemeOptionCard inherits Rectangle {
+    in property <string> label;
+    in property <string> description;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 54px;
+    background: root.selected ? Theme.subtle-hover : Palette.alternate-background;
+    border-color: root.selected ? Theme.accent : Theme.content-border;
+    border-width: root.selected ? 1.5px : 1px;
+    border-radius: 6px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        alignment: start;
+
+        // Radio indicator
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            border-width: root.selected ? 5px : 1.5px;
+            border-color: root.selected ? Theme.accent : Theme.text-secondary;
+            background: transparent;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.label;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+
+            Text {
+                text: root.description;
+                font-family: Theme.font-text;
+                font-size: 11.5px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component SetupWizard inherits ModalDialog {
+    in-out property <int> step-index: 0;
+    in-out property <int> theme-index: 0;
+    in-out property <string> store-root: "";
+    in-out property <bool> include-roaming: true;
+    in-out property <bool> include-local: true;
+    in-out property <[string]> custom-folders: [];
+    in-out property <string> error-message: "";
+
+    callback theme-selected(int);
+    callback browse-store-root();
+    callback add-custom-folder();
+    callback remove-custom-folder(string);
+    callback finish-requested(int, string, bool, bool);
+    callback skip-requested();
+
+    title: "Welcome to Symling — Setup (" + (root.step-index + 1) + "/3)";
+    dialog-width: 560px;
+    close-requested => { root.skip-requested(); }
+
+    // Step indicator bar
+    HorizontalLayout {
+        spacing: 6px;
+
+        for idx in [0, 1, 2]: Rectangle {
+            height: 4px;
+            horizontal-stretch: 1;
+            border-radius: 2px;
+            background: idx <= root.step-index ? Theme.accent : Theme.content-border;
+        }
+    }
+
+    // Step 1: Theme selection
+    if root.step-index == 0: VerticalLayout {
+        spacing: 10px;
+
+        Text {
+            text: "Choose your appearance";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        Text {
+            text: "Select a theme below. Changes preview live and can be adjusted anytime in Settings.";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        ThemeOptionCard {
+            label: "Auto (System)";
+            description: "Follows your Windows light or dark mode and system accent color.";
+            selected: root.theme-index == 0;
+            clicked => {
+                root.theme-index = 0;
+                root.theme-selected(0);
+            }
+        }
+
+        ThemeOptionCard {
+            label: "Light (Blue accent)";
+            description: "Clean light Fluent surface with classic Windows blue accent.";
+            selected: root.theme-index == 1;
+            clicked => {
+                root.theme-index = 1;
+                root.theme-selected(1);
+            }
+        }
+
+        ThemeOptionCard {
+            label: "Dark (Blue accent)";
+            description: "Low-glare dark Fluent surface with classic Windows blue accent.";
+            selected: root.theme-index == 2;
+            clicked => {
+                root.theme-index = 2;
+                root.theme-selected(2);
+            }
+        }
+    }
+
+    // Step 2: Default Storage Root
+    if root.step-index == 1: VerticalLayout {
+        spacing: 10px;
+
+        Text {
+            text: "Default storage root (SymlingStore)";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        Text {
+            text: "Move & Link moves heavy folders here and leaves a transparent NTFS junction so apps keep working.";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                Text {
+                    text: "Destination base folder";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    LineEdit {
+                        text <=> root.store-root;
+                        placeholder-text: "D:\\SymlingStore";
+                        horizontal-stretch: 1;
+                    }
+
+                    FluentButton {
+                        text: "Browse...";
+                        height: 32px;
+                        clicked => { root.browse-store-root(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 3: Starter folders
+    if root.step-index == 2: VerticalLayout {
+        spacing: 10px;
+
+        Text {
+            text: "Starter folders to scan";
+            font-family: Theme.font-display;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+
+        Text {
+            text: "Pick which folders Symling should monitor and scan first. You can add or remove roots anytime in Watchers.";
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            background: Palette.alternate-background;
+            border-color: Theme.content-border;
+            border-width: 1px;
+            border-radius: 6px;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                FluentCheckBox {
+                    text: "AppData\\Roaming";
+                    checked <=> root.include-roaming;
+                }
+
+                FluentCheckBox {
+                    text: "AppData\\Local";
+                    checked <=> root.include-local;
+                }
+
+                for custom-path in root.custom-folders: Rectangle {
+                    height: 32px;
+                    background: Theme.card-bg;
+                    border-color: Theme.content-border;
+                    border-width: 1px;
+                    border-radius: 4px;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        alignment: space-between;
+
+                        Text {
+                            text: custom-path;
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Palette.foreground;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+
+                            TooltipArea {
+                                tooltip-text: custom-path;
+                                only-when-truncated: true;
+                                is-truncated: parent.preferred-width > parent.width;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: rm-touch.pressed ? Theme.subtle-pressed
+                                : rm-touch.has-hover ? Theme.subtle-hover
+                                : transparent;
+
+                            Image {
+                                source: @image-url("assets/icons/delete_16.svg");
+                                width: 16px;
+                                height: 16px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Theme.text-secondary;
+                            }
+
+                            rm-touch := TooltipArea {
+                                width: 100%;
+                                height: 100%;
+                                tooltip-text: "Remove folder";
+                                clicked => { root.remove-custom-folder(custom-path); }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+
+                    FluentButton {
+                        text: "+ Add custom folder...";
+                        height: 30px;
+                        clicked => { root.add-custom-folder(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.error-message != "": Text {
+        text: root.error-message;
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: Theme.is-dark ? #ff99a4 : #c42b1c;
+        wrap: word-wrap;
+    }
+
+    // Footer navigation
+    HorizontalLayout {
+        alignment: space-between;
+
+        FluentButton {
+            text: "Skip setup";
+            height: 32px;
+            clicked => { root.skip-requested(); }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            if root.step-index > 0: FluentButton {
+                text: "← Back";
+                height: 32px;
+                clicked => {
+                    root.error-message = "";
+                    root.step-index -= 1;
+                }
+            }
+
+            if root.step-index < 2: FluentButton {
+                text: "Next →";
+                primary: true;
+                height: 32px;
+                clicked => {
+                    if (root.step-index == 1 && root.store-root == "") {
+                        root.error-message = "Please choose a default storage root folder.";
+                    } else {
+                        root.error-message = "";
+                        root.step-index += 1;
+                    }
+                }
+            }
+
+            if root.step-index == 2: FluentButton {
+                text: "Scan & Start";
+                primary: true;
+                height: 32px;
+                clicked => {
+                    root.finish-requested(
+                        root.theme-index,
+                        root.store-root,
+                        root.include-roaming,
+                        root.include-local,
+                    );
+                }
+            }
+        }
+    }
+}

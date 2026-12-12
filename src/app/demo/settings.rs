@@ -50,6 +50,15 @@ pub(super) fn setup_demo_settings(ui: &AppWindow) {
     });
 
     let ui_weak = ui.as_weak();
+    ui.on_toggle_show_educational_tooltips(move |enabled| {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_settings_status_message(
+                format!("Educational tooltips set to {enabled}.").into(),
+            );
+        }
+    });
+
+    let ui_weak = ui.as_weak();
     ui.on_theme_changed(move |idx| {
         if let Some(ui) = ui_weak.upgrade() {
             sync_dwm_theme(&ui);

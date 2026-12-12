@@ -231,6 +231,139 @@ fn match_rule_size_gt_mb_checks_threshold() {
 }
 
 #[test]
+fn parse_size_pattern_supports_operators_and_units() {
+    assert_eq!(
+        parse_size_pattern("500").unwrap(),
+        SizeCondition {
+            op: SizeOp::Gt,
+            bytes: 500 * 1024 * 1024,
+        }
+    );
+    assert_eq!(
+        parse_size_pattern(">= 250 mb").unwrap(),
+        SizeCondition {
+            op: SizeOp::Ge,
+            bytes: 250 * 1024 * 1024,
+        }
+    );
+    assert_eq!(
+        parse_size_pattern("<100KB").unwrap(),
+        SizeCondition {
+            op: SizeOp::Lt,
+            bytes: 100 * 1024,
+        }
+    );
+    assert_eq!(
+        parse_size_pattern("<=2GB").unwrap(),
+        SizeCondition {
+            op: SizeOp::Le,
+            bytes: 2 * 1024 * 1024 * 1024,
+        }
+    );
+    assert_eq!(
+        parse_size_pattern("> 512 B").unwrap(),
+        SizeCondition {
+            op: SizeOp::Gt,
+            bytes: 512,
+        }
+    );
+    assert!(parse_size_pattern("").is_err());
+    assert!(parse_size_pattern(">=MB").is_err());
+    assert!(parse_size_pattern("500TB").is_err());
+}
+
+#[test]
+fn match_rule_size_operators_and_units() {
+    let tmp = tempdir().unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let root = tmp.path().join("WatchRoot");
+    let root_id = setup_root(&db, &root);
+    let target = tmp.path().join("Sorted");
+
+    add_root_rule(
+        &db,
+        root_id,
+        "TinyFiles",
+        10,
+        match_kind::SIZE_GT_MB,
+        "<100KB",
+        &target,
+        action_kind::MOVE_ONLY,
+        true,
+    );
+    add_root_rule(
+        &db,
+        root_id,
+        "HalfGigPlus",
+        20,
+        match_kind::SIZE_GT_MB,
+        ">=512MB",
+        &target,
+        action_kind::MOVE_AND_LINK,
+        true,
+    );
+    add_root_rule(
+        &db,
+        root_id,
+        "UpToOneGig",
+        30,
+        match_kind::SIZE_GT_MB,
+        "<=1GB",
+        &target,
+        action_kind::MOVE_AND_LINK,
+        true,
+    );
+
+    let kb100 = 100 * 1024;
+    let mb512 = 512 * 1024 * 1024;
+    let gb1 = 1024 * 1024 * 1024;
+
+    assert_eq!(
+        match_rule(&db, root_id, &root.join("Small"), kb100 - 1)
+            .unwrap()
+            .unwrap()
+            .name,
+        "TinyFiles"
+    );
+    assert_eq!(
+        match_rule(&db, root_id, &root.join("BoundaryTiny"), kb100)
+            .unwrap()
+            .unwrap()
+            .name,
+        "UpToOneGig"
+    );
+    assert_eq!(
+        match_rule(&db, root_id, &root.join("ExactHalfGig"), mb512)
+            .unwrap()
+            .unwrap()
+            .name,
+        "HalfGigPlus"
+    );
+    assert_eq!(
+        match_rule(&db, root_id, &root.join("ExactOneGig"), gb1)
+            .unwrap()
+            .unwrap()
+            .name,
+        "HalfGigPlus"
+    );
+    assert_eq!(
+        match_rule(&db, root_id, &root.join("Huge"), gb1 + 1)
+            .unwrap()
+            .unwrap()
+            .name,
+        "HalfGigPlus"
+    );
+
+    // Disable HalfGigPlus to verify UpToOneGig (<=1GB) does not match gb1 + 1.
+    let rules = db.list_sort_rules_for_root(root_id).unwrap();
+    let half_gig_id = rules.iter().find(|r| r.rule.name == "HalfGigPlus").unwrap().rule.id;
+    db.set_root_rule_enabled(root_id, half_gig_id, false).unwrap();
+    assert!(match_rule(&db, root_id, &root.join("Huge"), gb1 + 1)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn match_rule_whitelist_overrides_matching_rule() {
     let tmp = tempdir().unwrap();
     let db = Db::open_in_memory().unwrap();

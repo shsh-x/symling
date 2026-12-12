@@ -11,7 +11,85 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 pub use crate::db::{action_kind, match_kind};
 
+const BYTES_PER_KB: u64 = 1024;
 const BYTES_PER_MB: u64 = 1024 * 1024;
+const BYTES_PER_GB: u64 = 1024 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeOp {
+    Gt,
+    Ge,
+    Lt,
+    Le,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeCondition {
+    pub op: SizeOp,
+    pub bytes: u64,
+}
+
+impl SizeCondition {
+    pub fn matches(&self, size_bytes: u64) -> bool {
+        match self.op {
+            SizeOp::Gt => size_bytes > self.bytes,
+            SizeOp::Ge => size_bytes >= self.bytes,
+            SizeOp::Lt => size_bytes < self.bytes,
+            SizeOp::Le => size_bytes <= self.bytes,
+        }
+    }
+}
+
+/// Parses a size rule pattern such as `">=500MB"`, `"<100KB"`, `"<=2GB"`, or plain `"500"` (MB).
+pub fn parse_size_pattern(pattern: &str) -> std::result::Result<SizeCondition, String> {
+    let s = pattern.trim();
+    if s.is_empty() {
+        return Err("Size pattern cannot be empty (e.g. >=500MB, <100KB, or 500).".to_string());
+    }
+
+    let (op, rest) = if let Some(r) = s.strip_prefix(">=") {
+        (SizeOp::Ge, r.trim())
+    } else if let Some(r) = s.strip_prefix("<=") {
+        (SizeOp::Le, r.trim())
+    } else if let Some(r) = s.strip_prefix('>') {
+        (SizeOp::Gt, r.trim())
+    } else if let Some(r) = s.strip_prefix('<') {
+        (SizeOp::Lt, r.trim())
+    } else {
+        (SizeOp::Gt, s)
+    };
+
+    let digit_end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    if digit_end == 0 {
+        return Err(
+            "Invalid size pattern. Use an optional operator (>, >=, <, <=), a number, and unit (KB, MB, GB), e.g. >=500MB."
+                .to_string(),
+        );
+    }
+
+    let value: u64 = rest[..digit_end]
+        .parse()
+        .map_err(|_| "Size value is too large.".to_string())?;
+    let unit = rest[digit_end..].trim().to_ascii_uppercase();
+    let multiplier = match unit.as_str() {
+        "" | "MB" | "M" => BYTES_PER_MB,
+        "KB" | "K" => BYTES_PER_KB,
+        "GB" | "G" => BYTES_PER_GB,
+        "B" => 1,
+        _ => {
+            return Err(format!(
+                "Unsupported size unit '{unit}'. Use KB, MB, or GB (or omit for MB)."
+            ));
+        }
+    };
+
+    let bytes = value
+        .checked_mul(multiplier)
+        .ok_or_else(|| "Size threshold overflows 64-bit byte limit.".to_string())?;
+    Ok(SizeCondition { op, bytes })
+}
 
 /// Finds the highest-priority enabled sort rule for `root_id` matching `entry_path`.
 ///
@@ -76,11 +154,9 @@ fn rule_matches(rule: &SortRule, entry_path: &Path, size_bytes: u64) -> bool {
                 .and_then(|ext| ext.to_str())
                 .is_some_and(|ext| ext.eq_ignore_ascii_case(pat))
         }
-        match_kind::SIZE_GT_MB => rule
-            .pattern
-            .trim()
-            .parse::<u64>()
-            .is_ok_and(|mb| size_bytes > mb.saturating_mul(BYTES_PER_MB)),
+        match_kind::SIZE_GT_MB => {
+            parse_size_pattern(&rule.pattern).is_ok_and(|cond| cond.matches(size_bytes))
+        }
         _ => false,
     }
 }

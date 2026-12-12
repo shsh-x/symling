@@ -27,6 +27,7 @@ pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
     let confirm_destructive = bool_setting("confirm_destructive_actions", true);
     let stop_installer_exit = bool_setting("stop_installer_watch_on_exit", true);
     let advanced_mode = bool_setting("advanced_mode", false);
+    let show_educational_tooltips = bool_setting("show_educational_tooltips", true);
     let launch_on_startup = bool_setting("launch_on_startup", false);
     let start_minimized = launch_on_startup && bool_setting("start_minimized", false);
     let collapse_small_roots = bool_setting("collapse_small_roots", false);
@@ -89,6 +90,7 @@ pub(crate) fn refresh_settings_from_db(ui: &AppWindow, db: &Db) {
     ui.set_settings_stop_installer_watch_on_exit(stop_installer_exit);
     ui.set_settings_default_watcher_mode_index(default_watcher_mode_index);
     ui.set_settings_advanced_mode(advanced_mode);
+    ui.set_settings_show_educational_tooltips(show_educational_tooltips);
     ui.set_settings_launch_on_startup(launch_on_startup);
     ui.set_settings_start_minimized(start_minimized);
     ui.set_settings_collapse_small_roots(collapse_small_roots);
@@ -141,6 +143,20 @@ pub(crate) fn bind_settings_callbacks(ui: &AppWindow, db_path: &Path) {
             enabled,
             "Advanced mode enabled.",
             "Advanced mode disabled.",
+        );
+    });
+
+    let ui_weak = ui.as_weak();
+    let db_p = db_path.to_path_buf();
+    ui.on_toggle_show_educational_tooltips(move |enabled| {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        save_bool_setting(
+            &ui,
+            &db_p,
+            "show_educational_tooltips",
+            enabled,
+            "Educational tooltips enabled.",
+            "Educational tooltips disabled.",
         );
     });
 

@@ -7,6 +7,7 @@ use super::installer::bind_installer_callbacks;
 use super::settings::{bind_settings_callbacks, refresh_settings_from_db};
 use super::symlinks::{bind_symlinks_callbacks, refresh_custom_links, refresh_symlinks_roots};
 use super::watchers::{bind_watcher_callbacks, refresh_watchers, sync_watcher};
+use super::wizard::{bind_setup_wizard_callbacks, maybe_show_setup_wizard};
 use crate::db::Db;
 use crate::watcher::{DebouncedWatcher, SuppressionSet};
 use crate::AppWindow;
@@ -34,6 +35,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         ui.set_settings_default_target_dir(default_target_base.clone().into());
         refresh_settings_from_db(ui, &db);
         auto_scan_mode = ui.get_settings_auto_scan_mode_index();
+        maybe_show_setup_wizard(ui, &db, &default_target_base);
     } else {
         ui.set_settings_default_target_dir(default_target_base.clone().into());
         ui.set_global_rules_dialog_new_target_dir(format!("{default_target_base}\\Sorted").into());
@@ -61,7 +63,8 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         confirm.clone(),
     );
     bind_history_callbacks(ui, db_path.clone(), active_watcher, suppression, confirm);
-    bind_installer_callbacks(ui, db_path);
+    bind_installer_callbacks(ui, db_path.clone());
+    bind_setup_wizard_callbacks(ui, db_path);
 
     if auto_scan_mode == 1 {
         ui.invoke_scan_symlinks_requested();

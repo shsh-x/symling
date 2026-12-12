@@ -194,7 +194,11 @@ component TreeRootRow inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
 
-                TooltipArea { tooltip-text: root.root-item.path; }
+                TooltipArea {
+                    tooltip-text: root.root-item.path;
+                    only-when-truncated: true;
+                    is-truncated: parent.preferred-width > parent.width;
+                }
             }
         }
 
