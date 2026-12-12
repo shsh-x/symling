@@ -42,14 +42,26 @@ pub(crate) fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: C
     let db_p = db_path.to_path_buf();
     ui.on_scan_symlinks_requested(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
+        let Some(db) = open_db_or(&db_p, |msg| ui.set_symlinks_status_banner(msg.into())) else {
+            return;
+        };
+        refresh_symlinks_roots(&ui, &db);
         let roots = ui.get_symlinks_roots();
-        let paths: Vec<String> = (0..roots.row_count())
+        let scanning_paths: std::collections::HashSet<String> = (0..roots.row_count())
             .filter_map(|i| roots.row_data(i))
-            .filter(|r| !r.is_scanning)
-            .map(|r| r.path.to_string())
+            .filter(|r| r.is_scanning)
+            .map(|r| r.path.to_string().to_ascii_lowercase())
+            .collect();
+        let paths: Vec<String> = db
+            .list_watch_roots()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.enabled)
+            .map(|r| r.path)
+            .filter(|p| !scanning_paths.contains(&p.to_ascii_lowercase()))
             .collect();
         if paths.is_empty() {
-            ui.set_symlinks_status_banner("No watched roots configured.".into());
+            ui.set_symlinks_status_banner("No enabled watched roots configured.".into());
             return;
         }
         spawn_scan_roots_sequential(&ui, &db_p, paths);
@@ -154,12 +166,11 @@ pub(crate) fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: C
         }
 
         let src_path = Path::new(&path_str);
-        let tx_id = engine::find_committed_tx_for_src(&db, src_path)
-            .ok()
-            .flatten();
         let junction_target = fs::read_junction_target(src_path).ok().flatten();
-
-        if tx_id.is_some() || junction_target.is_some() {
+        if junction_target.is_some() && is_managed_link(&db, src_path, junction_target.as_deref()) {
+            let tx_id = engine::find_committed_tx_for_src(&db, src_path)
+                .ok()
+                .flatten();
             let detail = match (junction_target, tx_id) {
                 (Some(t), Some(id)) => {
                     format!("{path_str}\nTarget: {} (tx #{id})", t.display())
@@ -170,22 +181,14 @@ pub(crate) fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: C
             };
             let db_restore = db_p.clone();
             let path_restore = path_str.clone();
-            let db_only = db_p.clone();
-            let path_only = path_str.clone();
-            confirm_wl.ask_choice(
+            confirm_wl.confirm_or_run(
                 &ui,
-                "Folder is Already Linked",
-                "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
+                "Restore & Whitelist Folder",
+                "This folder is a Symling-managed NTFS Junction. Restore the folder back to its original location and add it to the whitelist?",
                 &detail,
                 "Restore & Whitelist",
-                "Whitelist only",
                 move |ui| {
                     spawn_restore_and_whitelist(ui, &db_restore, path_restore);
-                },
-                move |ui| {
-                    if let Ok(db) = Db::open(&db_only) {
-                        apply_add_whitelist(ui, &db, &path_only);
-                    }
                 },
             );
             return;
@@ -623,6 +626,7 @@ pub(crate) fn refresh_symlinks_roots(ui: &AppWindow, db: &Db) {
     let roots = db.list_watch_roots().unwrap_or_default();
     let items: Vec<FolderTreeRootItem> = roots
         .into_iter()
+        .filter(|r| r.enabled)
         .map(|r| {
             let prev = prev_state.get(&(r.id as i32));
             FolderTreeRootItem {
@@ -673,6 +677,7 @@ pub(crate) fn refresh_custom_links(ui: &AppWindow, db: &Db) {
                 size_text: "—".into(),
                 status_text: status_text.into(),
                 is_linked,
+                is_managed_link: is_linked,
                 is_whitelisted,
                 is_locked: false,
             }
@@ -694,6 +699,7 @@ pub(crate) fn scan_folders_with_status(
         let path_str = entry.path.to_string_lossy().into_owned();
         let is_whitelisted = db.is_whitelisted(&path_str).unwrap_or(false);
         let is_linked = entry.is_reparse_point;
+        let is_managed = is_linked && is_managed_link(&db, &entry.path, entry.target_path.as_deref());
         let target_path = entry
             .target_path
             .as_ref()
@@ -718,10 +724,60 @@ pub(crate) fn scan_folders_with_status(
             size_text: format_bytes(entry.size_bytes).into(),
             status_text: status_text.into(),
             is_linked,
+            is_managed_link: is_managed,
             is_whitelisted,
             is_locked,
         });
     }
 
     Ok(items)
+}
+
+fn normalize_win_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    trimmed
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase()
+}
+
+pub(crate) fn is_managed_link(db: &Db, src: &Path, target: Option<&Path>) -> bool {
+    if engine::find_committed_tx_for_src(db, src)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return true;
+    }
+
+    let src_norm = normalize_win_path(src);
+    if db
+        .list_custom_redirects()
+        .unwrap_or_default()
+        .iter()
+        .any(|cr| normalize_win_path(Path::new(&cr.src_path)) == src_norm)
+    {
+        return true;
+    }
+
+    if let Some(target_path) = target {
+        if let Some(default_dir) = db
+            .get_setting("default_target_dir")
+            .ok()
+            .flatten()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            let target_norm = normalize_win_path(target_path);
+            let default_norm = normalize_win_path(Path::new(&default_dir));
+            if !default_norm.is_empty()
+                && (target_norm == default_norm
+                    || target_norm.starts_with(&format!("{default_norm}\\")))
+            {
+                return true;
+            }
+        }
+    }
+
+    false
 }

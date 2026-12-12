@@ -10,8 +10,8 @@ use std::sync::{Condvar, Mutex};
 use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FIND_FIRST_EX_LARGE_FETCH,
-    WIN32_FIND_DATAW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_SYSTEM, FIND_FIRST_EX_LARGE_FETCH, WIN32_FIND_DATAW,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +55,12 @@ pub fn scan_dir(root: &Path) -> io::Result<Vec<DirEntryInfo>> {
 
         let attrs = meta.file_attributes();
         if (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 {
+            continue;
+        }
+        // Skip Windows legacy OS compatibility junctions (e.g. Application Data, History).
+        const OS_COMPAT_JUNCTION_MASK: u32 =
+            FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT;
+        if (attrs & OS_COMPAT_JUNCTION_MASK) == OS_COMPAT_JUNCTION_MASK {
             continue;
         }
 

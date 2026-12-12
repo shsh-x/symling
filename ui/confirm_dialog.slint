@@ -7,11 +7,9 @@ export component ConfirmDialog inherits ModalDialog {
     in property <string> message: "";
     in property <string> detail: "";
     in property <string> primary-text: "Confirm";
-    in property <string> secondary-text: "";
     in property <string> cancel-text: "Cancel";
 
     callback primary-clicked();
-    callback secondary-clicked();
     callback cancel-clicked();
 
     dialog-width: 480px;
@@ -53,11 +51,6 @@ export component ConfirmDialog inherits ModalDialog {
             text: root.primary-text;
             primary: true;
             clicked => { root.primary-clicked(); }
-        }
-
-        if root.secondary-text != "": FluentButton {
-            text: root.secondary-text;
-            clicked => { root.secondary-clicked(); }
         }
 
         FluentButton {

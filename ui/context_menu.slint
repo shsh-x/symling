@@ -41,6 +41,7 @@ export component ContextMenu inherits Rectangle {
 
     in property <string> folder-path: "";
     in property <bool> is-linked: false;
+    in property <bool> is-managed-link: false;
     in property <bool> is-whitelisted: false;
     in property <bool> is-locked: false;
     in property <bool> is-busy: false;
@@ -121,7 +122,7 @@ export component ContextMenu inherits Rectangle {
 
             MenuRow {
                 label: root.is-whitelisted ? "Unwhitelist"
-                    : root.is-linked ? "Restore & Whitelist"
+                    : (root.is-linked && root.is-managed-link) ? "Restore & Whitelist"
                     : "Whitelist";
                 enabled: !root.is-busy;
                 clicked => {

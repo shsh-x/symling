@@ -98,6 +98,8 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - `Disks`: per-drive color dots and source-drive dot badges with folder-count tooltips
 - [x] **4.4e `Symlinks` Explorer Tree, `Installer` Cleanup, Button Sizing & `--demo` Title**
   - Fix vertically stretched buttons (`height: 32px`) in `PageHeader` and cards; remove all demo banners and display `"Symling (DEMO MODE)"` in titlebar when `--demo` is active
+- [x] **4.5 Watcher/Link Polish & Tooltip Glyph Fix**
+  - Skip disabled watch roots in `Symlinks` roots & **Scan**; distinguish Symling-managed vs external/Windows links in `FolderTreeItem` & `ContextMenu` (`Restore & Whitelist` vs direct `Whitelist`); filter OS legacy `Hidden|System|ReparsePoint` junctions in `scan_dir`; replace `↳` tooltip glyph with `-> `
   - `Symlinks`: compact single-line Explorer-style rows (no colored pill badges), `Scan` + `Add custom` in `PageHeader`, hide empty roots by default (`Show empty roots` in `View`), keep roots with `<= 5` folders non-collapsible (configurable in `4.4g`)
   - `Installer`: keep empty roots visible, remove inline root-editing controls (moved to `Settings` in `4.4g`)
 - [x] **4.4f `Watchers` Global `Configure rules` & Per-Folder `Rules` Split**
@@ -116,6 +118,10 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
   - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`
   - 3-step first-run Setup Wizard (Theme -> Default Storage Root -> Starter folders `Scan & Start`)
+- [ ] **4.5 Pre-Release Bugfixes: Enabled-Only Scan, External Link Whitelisting & Tooltip Glyph**
+  - `Scan` in `Symlinks` skips disabled `watch_roots` (`enabled == false`)
+  - Distinguish Symling-managed links vs external/Windows links (`is_managed_link`): external links allow direct **`Whitelist`** without `Restore`, while Symling-managed links keep **`Restore & Whitelist`**; skip/hide unreadable Windows legacy system junctions (`HIDDEN | SYSTEM | REPARSE_POINT`)
+  - Replace missing-glyph `↳` in `Symlinks` tooltips with `->` / `Target:`
 - [x] **4.4k Fix AppData Scan Hang & Lightweight File Logger**
   - Remove per-folder `fs::check_locks` from `scan_folders_with_status` (`src/app/symlinks.rs`), keep `is_locked = false` during scan, and guarantee `is_scanning` is cleared in `spawn_scan_root`
   - Add thread-safe `src/logger.rs` writing `symling.log` next to DB (2 MB rotation) for startup, scan timings, slow folders (>500ms), Move & Link, Undo, Watcher, and Setup Wizard events

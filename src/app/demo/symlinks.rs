@@ -22,8 +22,8 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             path: local_root.into(),
             expanded: true,
             is_scanning: false,
-            folder_count: 3,
-            summary_text: "3 folders · 1 Linked".into(),
+            folder_count: 6,
+            summary_text: "6 folders · 3 Linked".into(),
         },
     ];
     ui.set_symlinks_roots(ModelRc::from(Rc::new(VecModel::from(demo_roots))));
@@ -37,6 +37,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "150.0 GB".into(),
             status_text: "Normal".into(),
             is_linked: false,
+            is_managed_link: false,
             is_whitelisted: false,
             is_locked: false,
         },
@@ -48,6 +49,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "12.8 GB".into(),
             status_text: "Locked: chrome.exe, crashpad_handler.exe".into(),
             is_linked: false,
+            is_managed_link: false,
             is_whitelisted: false,
             is_locked: true,
         },
@@ -59,6 +61,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "4.2 GB".into(),
             status_text: "Linked".into(),
             is_linked: true,
+            is_managed_link: true,
             is_whitelisted: false,
             is_locked: false,
         },
@@ -70,7 +73,44 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "248.5 MB".into(),
             status_text: "Whitelisted".into(),
             is_linked: false,
+            is_managed_link: false,
             is_whitelisted: true,
+            is_locked: false,
+        },
+        FolderTreeItem {
+            root_path: local_root.into(),
+            name: "TmpMinecraftLocalState".into(),
+            path: "C:\\Users\\Administrator\\AppData\\Local\\TmpMinecraftLocalState".into(),
+            target_path: "C:\\Users\\Administrator\\AppData\\Local\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState".into(),
+            size_text: "0 B".into(),
+            status_text: "Linked".into(),
+            is_linked: true,
+            is_managed_link: false,
+            is_whitelisted: false,
+            is_locked: false,
+        },
+        FolderTreeItem {
+            root_path: local_root.into(),
+            name: "WindowsStoreAppLink".into(),
+            path: "C:\\Users\\Administrator\\AppData\\Local\\WindowsStoreAppLink".into(),
+            target_path: "C:\\Program Files\\WindowsApps\\SharedCache".into(),
+            size_text: "0 B".into(),
+            status_text: "Whitelisted".into(),
+            is_linked: true,
+            is_managed_link: false,
+            is_whitelisted: true,
+            is_locked: false,
+        },
+        FolderTreeItem {
+            root_path: local_root.into(),
+            name: "JetBrains".into(),
+            path: "C:\\Users\\Administrator\\AppData\\Local\\JetBrains".into(),
+            target_path: "".into(),
+            size_text: "1.9 GB".into(),
+            status_text: "Normal".into(),
+            is_linked: false,
+            is_managed_link: false,
+            is_whitelisted: false,
             is_locked: false,
         },
         FolderTreeItem {
@@ -81,6 +121,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "0 B".into(),
             status_text: "Linked".into(),
             is_linked: true,
+            is_managed_link: true,
             is_whitelisted: false,
             is_locked: false,
         },
@@ -92,6 +133,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
             size_text: "0 B".into(),
             status_text: "Normal".into(),
             is_linked: false,
+            is_managed_link: false,
             is_whitelisted: false,
             is_locked: false,
         },
@@ -106,6 +148,7 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
         size_text: "38.4 GB".into(),
         status_text: "Linked".into(),
         is_linked: true,
+        is_managed_link: true,
         is_whitelisted: false,
         is_locked: false,
     }];
@@ -219,31 +262,26 @@ pub(super) fn setup_demo_symlinks(ui: &AppWindow, confirm: ConfirmState) {
         let linked_target = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
             .chain((0..custom_model.row_count()).filter_map(|i| custom_model.row_data(i)))
-            .find(|item| item.path == folder_path && item.is_linked)
+            .find(|item| item.path == folder_path && item.is_linked && item.is_managed_link)
             .map(|item| item.target_path.to_string())
             .or_else(|| {
                 (0..inst_model.row_count())
                     .filter_map(|i| inst_model.row_data(i))
-                    .find(|item| item.path == folder_path && item.is_linked)
+                    .find(|item| item.path == folder_path && item.is_linked && item.is_managed_link)
                     .map(|item| item.target_path.to_string())
             });
 
         if let Some(target_path) = linked_target {
             let detail = format!("{folder_path}\nTarget: {target_path}");
             let path_restore = folder_path.to_string();
-            let path_only = folder_path.to_string();
-            confirm.ask_choice(
+            confirm.confirm_or_run(
                 &ui,
-                "Folder is Already Linked",
-                "This folder is currently an NTFS Junction. Restore the folder back to its original location before whitelisting, or whitelist the link as-is?",
+                "Restore & Whitelist Folder",
+                "This folder is a Symling-managed NTFS Junction. Restore the folder back to its original location and add it to the whitelist?",
                 &detail,
                 "Restore & Whitelist",
-                "Whitelist only",
                 move |ui| {
                     apply_demo_whitelist(ui, &path_restore, true, true);
-                },
-                move |ui| {
-                    apply_demo_whitelist(ui, &path_only, true, false);
                 },
             );
             return;
@@ -273,6 +311,7 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
         if let Some(mut item) = model.row_data(i) {
             if item.path.as_str() == src_path {
                 item.is_linked = true;
+                item.is_managed_link = true;
                 item.target_path = dst.into();
                 item.status_text = "Linked".into();
             }
@@ -297,6 +336,7 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
             size_text: "—".into(),
             status_text: "Linked".into(),
             is_linked: true,
+            is_managed_link: true,
             is_whitelisted: false,
             is_locked: false,
         });
@@ -310,6 +350,7 @@ fn apply_demo_move_and_link(ui: &AppWindow, src_path: &str, dst: &str, is_custom
         .map(|mut item| {
             if item.path.as_str() == src_path {
                 item.is_linked = true;
+                item.is_managed_link = true;
                 item.target_path = dst.into();
                 item.status_text = "Linked".into();
             }

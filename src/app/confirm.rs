@@ -7,7 +7,6 @@ type ConfirmCallback = Box<dyn FnOnce(&AppWindow)>;
 
 struct PendingConfirm {
     on_primary: ConfirmCallback,
-    on_secondary: Option<ConfirmCallback>,
 }
 
 #[derive(Clone, Default)]
@@ -25,19 +24,6 @@ impl ConfirmState {
             let action = pending.borrow_mut().take();
             if let Some(p) = action {
                 (p.on_primary)(&ui);
-            }
-        });
-
-        let ui_weak = ui.as_weak();
-        let pending = Rc::clone(&self.pending);
-        ui.on_confirm_secondary_clicked(move || {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            ui.set_confirm_open(false);
-            let action = pending.borrow_mut().take();
-            if let Some(p) = action {
-                if let Some(cb) = p.on_secondary {
-                    cb(&ui);
-                }
             }
         });
 
@@ -77,38 +63,11 @@ impl ConfirmState {
     ) {
         *self.pending.borrow_mut() = Some(PendingConfirm {
             on_primary: Box::new(on_confirm),
-            on_secondary: None,
         });
         ui.set_confirm_title(title.into());
         ui.set_confirm_message(message.into());
         ui.set_confirm_detail(detail.into());
         ui.set_confirm_primary_text(primary_text.into());
-        ui.set_confirm_secondary_text("".into());
-        ui.set_confirm_cancel_text("Cancel".into());
-        ui.set_confirm_open(true);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn ask_choice(
-        &self,
-        ui: &AppWindow,
-        title: &str,
-        message: &str,
-        detail: &str,
-        primary_text: &str,
-        secondary_text: &str,
-        on_primary: impl FnOnce(&AppWindow) + 'static,
-        on_secondary: impl FnOnce(&AppWindow) + 'static,
-    ) {
-        *self.pending.borrow_mut() = Some(PendingConfirm {
-            on_primary: Box::new(on_primary),
-            on_secondary: Some(Box::new(on_secondary)),
-        });
-        ui.set_confirm_title(title.into());
-        ui.set_confirm_message(message.into());
-        ui.set_confirm_detail(detail.into());
-        ui.set_confirm_primary_text(primary_text.into());
-        ui.set_confirm_secondary_text(secondary_text.into());
         ui.set_confirm_cancel_text("Cancel".into());
         ui.set_confirm_open(true);
     }

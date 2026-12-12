@@ -78,6 +78,7 @@ pub(crate) fn refresh_installer_root_counts(ui: &AppWindow) {
 
 pub(crate) fn detected_to_ui_items(
     folders: Vec<installer::DetectedFolder>,
+    db: Option<&Db>,
 ) -> Vec<FolderTreeItem> {
     folders
         .into_iter()
@@ -89,15 +90,18 @@ pub(crate) fn detected_to_ui_items(
             } else {
                 "Normal"
             };
-            let target_path = if f.is_reparse_point {
-                fs::read_junction_target(&f.path)
-                    .ok()
-                    .flatten()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+            let target_opt = if f.is_reparse_point {
+                fs::read_junction_target(&f.path).ok().flatten()
             } else {
-                String::new()
+                None
             };
+            let is_managed_link = f.is_reparse_point
+                && db
+                    .map(|d| super::symlinks::is_managed_link(d, &f.path, target_opt.as_deref()))
+                    .unwrap_or(false);
+            let target_path = target_opt
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
             FolderTreeItem {
                 root_path: f.root.to_string_lossy().into_owned().into(),
                 name: f.name.into(),
@@ -106,6 +110,7 @@ pub(crate) fn detected_to_ui_items(
                 size_text: format_bytes(f.size_bytes).into(),
                 status_text: status_text.into(),
                 is_linked: f.is_reparse_point,
+                is_managed_link,
                 is_whitelisted: f.is_whitelisted,
                 is_locked: false,
             }
@@ -133,6 +138,8 @@ pub(crate) fn sync_installer_detected_item(ui: &AppWindow, db: &Db, folder_path:
                 changed = true;
                 item.is_whitelisted = is_wl;
                 item.is_linked = is_linked;
+                item.is_managed_link =
+                    is_linked && super::symlinks::is_managed_link(db, path_obj, target_opt.as_deref());
                 item.target_path = target_opt
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned())
@@ -298,7 +305,10 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
         let db_thread = db_p.clone();
         std::thread::spawn(move || {
             let result = Db::open(&db_thread)
-                .map(|db| session.finish_and_collect(&db))
+                .map(|db| {
+                    let folders = session.finish_and_collect(&db);
+                    detected_to_ui_items(folders, Some(&db))
+                })
                 .map_err(|e| e.to_string());
 
             let _ = ui_done.upgrade_in_event_loop(move |ui| {
@@ -307,9 +317,8 @@ pub(crate) fn bind_installer_callbacks(ui: &AppWindow, db_path: PathBuf) {
                 ui.set_installer_session_exited(false);
                 ui.set_installer_has_reviewed(true);
                 match result {
-                    Ok(folders) => {
-                        let count = folders.len();
-                        let items = detected_to_ui_items(folders);
+                    Ok(items) => {
+                        let count = items.len();
                         ui.set_installer_detected_folders(ModelRc::from(Rc::new(VecModel::from(
                             items,
                         ))));
