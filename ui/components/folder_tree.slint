@@ -230,12 +230,12 @@ export component FolderTree inherits VerticalLayout {
     callback toggle-root-expanded(int, int);
     callback open-folder-context-menu(FolderTreeItem, length, length);
 
-    spacing: 2px;
     alignment: start;
 
     for r[idx] in root.roots: VerticalLayout {
         if root.show-empty-roots || r.folder-count > 0 || r.is-scanning: VerticalLayout {
             spacing: 2px;
+            padding-bottom: 2px;
 
             TreeRootRow {
                 root-item: r;
@@ -245,16 +245,19 @@ export component FolderTree inherits VerticalLayout {
 
             if (!root.collapse-small-roots && r.folder-count <= 5) || r.expanded: VerticalLayout {
                 padding-left: 20px;
-                spacing: 2px;
 
                 for item in root.items: VerticalLayout {
                     if item.root-path == r.path
                         && (root.show-linked || !item.is-linked)
-                        && (root.show-whitelisted || !item.is-whitelisted): TreeFolderRow {
-                        item: item;
-                        busy: root.is-busy;
-                        open-context-menu(ax, ay) => {
-                            root.open-folder-context-menu(item, ax, ay);
+                        && (root.show-whitelisted || !item.is-whitelisted): VerticalLayout {
+                        padding-bottom: 2px;
+
+                        TreeFolderRow {
+                            item: item;
+                            busy: root.is-busy;
+                            open-context-menu(ax, ay) => {
+                                root.open-folder-context-menu(item, ax, ay);
+                            }
                         }
                     }
                 }
