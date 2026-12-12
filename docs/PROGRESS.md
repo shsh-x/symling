@@ -116,13 +116,22 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
   - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`
   - 3-step first-run Setup Wizard (Theme -> Default Storage Root -> Starter folders `Scan & Start`)
+- [x] **4.4k Fix AppData Scan Hang & Lightweight File Logger**
+  - Remove per-folder `fs::check_locks` from `scan_folders_with_status` (`src/app/symlinks.rs`), keep `is_locked = false` during scan, and guarantee `is_scanning` is cleared in `spawn_scan_root`
+  - Add thread-safe `src/logger.rs` writing `symling.log` next to DB (2 MB rotation) for startup, scan timings, slow folders (>500ms), Move & Link, Undo, Watcher, and Setup Wizard events
 
 ---
 
-## Phase 5: Release Packaging & Auto-Updater
-Goal: Deliver a cohesive WinUI 3 release experience after core features and UI are polished.
+## Phase 5: Release Packaging, Portable Data & Auto-Updater
+Goal: Deliver a cohesive WinUI 3 installer, portable exe-adjacent DB storage, Windows startup integration, and a fast optional auto-updater with jsDelivr fallback.
 
-- [ ] **5.1 Custom WinUI 3 Installer**
-  - Compact, narrow Mica/Fluent installer window (no empty square box) with an expandable bottom log drawer to view live/post-install details
-- [ ] **5.2 Seamless Startup Auto-Updater**
-  - Near-instant silent update on app launch for regular releases; if marked as a significant release, pause and show a concise summary of changes and UX adjustments before updating
+- [ ] **5.1 Portable Storage (`symling.db` next to `.exe`) & Windows Startup Wiring**
+  - Always store `symling.db` next to `symling.exe` (`<exe_dir>\symling.db`) by default (with one-time migration from `%LOCALAPPDATA%\Symling\symling.db` if present) and clean up `<exe_path>.old` on every startup
+  - Wire `Launch on startup` (`HKCU\...\Run` + `--minimized` support) so Windows Task Manager Startup Apps can toggle it natively
+- [ ] **5.2 Custom WinUI 3 Installer (`symling-setup.exe`)**
+  - Compact, narrow Mica/Fluent installer window (`~420x260`) with expandable bottom log drawer (`Show details`), parent install path (installs into `<parent>\Symling`, warns if `Program Files` is chosen that Admin rights will be needed on every launch), embedded compressed payload, Start Menu/Desktop shortcut, and `HKCU\...\Uninstall\Symling` + `InstallLocation` registration
+- [ ] **5.3 Seamless Startup Auto-Updater & jsDelivr Mirror**
+  - `Settings` controls: `Auto-update` toggle (can be turned completely off), `Use jsDelivr CDN mirror` toggle, **`Check for updates`** button, and version display
+  - Fast `latest.json` check with SHA-256 verification, self-replace via `.exe` -> `.exe.old` rename, and changelog prompt modal for `significant: true` releases
+- [ ] **5.4 Pre-1.0.0 Default AppData Whitelist**
+  - Seed safe built-in Windows/system `AppData` whitelist defaults on fresh DB initialization (`Microsoft`, `Packages`, `ConnectedDevicesPlatform`, `Comms`, `Temp`, etc.) without overwriting user edits

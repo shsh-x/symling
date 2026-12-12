@@ -52,9 +52,7 @@ pub(crate) fn bind_symlinks_callbacks(ui: &AppWindow, db_path: &Path, confirm: C
             ui.set_symlinks_status_banner("No watched roots configured.".into());
             return;
         }
-        for path in paths {
-            spawn_scan_root(&ui, &db_p, path);
-        }
+        spawn_scan_roots_sequential(&ui, &db_p, paths);
     });
 
     let ui_weak = ui.as_weak();
@@ -359,12 +357,46 @@ fn merge_root_scan_results(ui: &AppWindow, root_path: &str, new_items: Vec<Folde
 }
 
 fn spawn_scan_root(ui: &AppWindow, db_path: &Path, root_path: String) {
-    set_root_scanning(ui, &root_path, true);
+    spawn_scan_roots_sequential(ui, db_path, vec![root_path]);
+}
+
+fn spawn_scan_roots_sequential(ui: &AppWindow, db_path: &Path, root_paths: Vec<String>) {
+    for root_path in &root_paths {
+        set_root_scanning(ui, root_path, true);
+    }
     let ui_done = ui.as_weak();
     let db_thread = db_path.to_path_buf();
     std::thread::spawn(move || {
-        let result = scan_folders_with_status(&db_thread, Path::new(&root_path));
-        let _ = ui_done.upgrade_in_event_loop(move |ui| match result {
+        for root_path in root_paths {
+            run_scan_one_root(&ui_done, &db_thread, root_path);
+        }
+    });
+}
+
+fn run_scan_one_root(ui_done: &slint::Weak<AppWindow>, db_thread: &Path, root_path: String) {
+    crate::logger::info(&format!("Scan root started: {root_path}"));
+    let started = std::time::Instant::now();
+    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        scan_folders_with_status(db_thread, Path::new(&root_path))
+    })) {
+        Ok(res) => res,
+        Err(_) => Err("Scan panicked unexpectedly.".to_string()),
+    };
+    let elapsed_ms = started.elapsed().as_millis();
+
+    match &result {
+        Ok(items) => crate::logger::info(&format!(
+            "Scan root finished: {root_path} ({} folders in {elapsed_ms} ms)",
+            items.len()
+        )),
+        Err(err) => crate::logger::error(&format!(
+            "Scan root failed: {root_path} ({elapsed_ms} ms): {err}"
+        )),
+    }
+
+    let _ = ui_done.upgrade_in_event_loop(move |ui| {
+        set_root_scanning(&ui, &root_path, false);
+        match result {
             Ok(items) => {
                 let count = items.len();
                 merge_root_scan_results(&ui, &root_path, items);
@@ -373,10 +405,9 @@ fn spawn_scan_root(ui: &AppWindow, db_path: &Path, root_path: String) {
                 );
             }
             Err(err) => {
-                set_root_scanning(&ui, &root_path, false);
                 ui.set_symlinks_status_banner(format!("Scan failed: {err}").into());
             }
-        });
+        }
     });
 }
 
@@ -401,6 +432,11 @@ fn spawn_move_and_link(
     ui.set_symlinks_status_banner(
         format!("Moving {} -> {}...", src.display(), dst.display()).into(),
     );
+    crate::logger::info(&format!(
+        "Move & Link started: {} -> {} (custom={is_custom_link})",
+        src.display(),
+        dst.display()
+    ));
 
     let ui_done = ui.as_weak();
     let db_path_thread = db_path.to_path_buf();
@@ -425,6 +461,19 @@ fn spawn_move_and_link(
             }
             Ok(tx_id)
         })();
+
+        match &outcome {
+            Ok(tx_id) => crate::logger::info(&format!(
+                "Move & Link succeeded (tx #{tx_id}): {} -> {}",
+                src.display(),
+                dst.display()
+            )),
+            Err(err) => crate::logger::error(&format!(
+                "Move & Link failed: {} -> {}: {err}",
+                src.display(),
+                dst.display()
+            )),
+        }
 
         let rescanned = matching_root
             .as_ref()
@@ -651,19 +700,12 @@ pub(crate) fn scan_folders_with_status(
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        let locks = if !is_linked && !is_whitelisted {
-            fs::check_locks(&entry.path).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let is_locked = !locks.is_empty();
+        let is_locked = false;
 
         let status_text = if is_linked {
             "Linked".to_string()
         } else if is_whitelisted {
             "Whitelisted".to_string()
-        } else if is_locked {
-            format!("Locked: {}", locks.join(", "))
         } else {
             "Normal".to_string()
         };

@@ -6,6 +6,7 @@ mod disks;
 mod engine;
 mod fs;
 mod installer;
+mod logger;
 mod watcher;
 mod win11;
 

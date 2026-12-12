@@ -155,6 +155,10 @@ pub(crate) fn bind_setup_wizard_callbacks(ui: &AppWindow, db_path: PathBuf) {
             return;
         }
 
+        crate::logger::info(&format!(
+            "Setup Wizard finished: theme={theme_str}, store_root={store_str}, roaming={include_roaming}, local={include_local}"
+        ));
+
         refresh_watchers(&ui, &db);
         refresh_symlinks_roots(&ui, &db);
         refresh_disks_summary(&ui, &db);

@@ -163,6 +163,9 @@ pub(crate) fn bind_history_callbacks(
             };
             match undo_ui_history_plan(&db, &plan_ids) {
                 Ok(n) => {
+                    crate::logger::info(&format!(
+                        "Undo UI history succeeded: reverted {n} item(s) ({plan_ids:?})"
+                    ));
                     refresh_history(ui, &db);
                     refresh_watchers(ui, &db);
                     refresh_symlinks_roots(ui, &db);
@@ -174,6 +177,9 @@ pub(crate) fn bind_history_callbacks(
                     );
                 }
                 Err(err) => {
+                    crate::logger::error(&format!(
+                        "Undo UI history failed ({plan_ids:?}): {err}"
+                    ));
                     ui.set_history_status_message(format!("Undo failed: {err}").into());
                 }
             }
@@ -209,6 +215,7 @@ pub(crate) fn bind_history_callbacks(
 fn spawn_undo_tx_plan(ui: &AppWindow, db_path: &Path, plan_ids: Vec<i64>) {
     ui.set_history_is_busy(true);
     ui.set_history_status_message(format!("Undoing {} transaction(s)...", plan_ids.len()).into());
+    crate::logger::info(&format!("Undo tx plan started: {plan_ids:?}"));
 
     let ui_done = ui.as_weak();
     let db_thread = db_path.to_path_buf();
@@ -217,6 +224,15 @@ fn spawn_undo_tx_plan(ui: &AppWindow, db_path: &Path, plan_ids: Vec<i64>) {
             let db = Db::open(&db_thread).map_err(|e| e.to_string())?;
             undo_tx_plan(&db, &plan_ids).map_err(|e| e.to_string())
         })();
+
+        match &outcome {
+            Ok(undone) => crate::logger::info(&format!(
+                "Undo tx plan succeeded: rolled back {undone:?}"
+            )),
+            Err(err) => crate::logger::error(&format!(
+                "Undo tx plan failed ({plan_ids:?}): {err}"
+            )),
+        }
 
         let _ = ui_done.upgrade_in_event_loop(move |ui| {
             ui.set_history_is_busy(false);
@@ -227,6 +243,9 @@ fn spawn_undo_tx_plan(ui: &AppWindow, db_path: &Path, plan_ids: Vec<i64>) {
                     );
                 }
                 Err(err) => {
+                    crate::logger::error(&format!(
+                        "Undo UI history failed ({plan_ids:?}): {err}"
+                    ));
                     ui.set_history_status_message(format!("Undo failed: {err}").into());
                 }
             }

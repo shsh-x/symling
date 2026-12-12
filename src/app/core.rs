@@ -19,6 +19,12 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     if let Some(parent) = db_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    crate::logger::init(&db_path);
+    crate::logger::info(&format!(
+        "App startup (v{}), DB path: {}",
+        env!("CARGO_PKG_VERSION"),
+        db_path.display()
+    ));
 
     ui.set_symlinks_is_demo(false);
     ui.set_settings_db_path(db_path.to_string_lossy().into_owned().into());
@@ -37,6 +43,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
         auto_scan_mode = ui.get_settings_auto_scan_mode_index();
         maybe_show_setup_wizard(ui, &db, &default_target_base);
     } else {
+        crate::logger::error(&format!("Failed to open DB at {}", db_path.display()));
         ui.set_settings_default_target_dir(default_target_base.clone().into());
         ui.set_global_rules_dialog_new_target_dir(format!("{default_target_base}\\Sorted").into());
         sync_system_accent(ui);
@@ -49,6 +56,7 @@ pub(crate) fn setup_live_mode(ui: &AppWindow, default_target_base: String) {
     let suppression = SuppressionSet::default();
     let active_watcher: Arc<Mutex<Option<DebouncedWatcher>>> = Arc::new(Mutex::new(None));
     if let Err(err) = sync_watcher(&db_path, &active_watcher, &suppression, ui.as_weak()) {
+        crate::logger::warn(&format!("Watcher startup warning: {err}"));
         ui.set_watchers_status_message(format!("Watcher startup warning: {err}").into());
     }
 

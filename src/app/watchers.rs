@@ -537,9 +537,17 @@ pub(crate) fn sync_watcher(
         return Ok(());
     }
 
-    let (watcher, rx) =
-        DebouncedWatcher::new(active_paths, suppression.clone()).map_err(|e| e.to_string())?;
+    let active_count = active_paths.len();
+    let (watcher, rx) = match DebouncedWatcher::new(active_paths, suppression.clone()) {
+        Ok(pair) => pair,
+        Err(err) => {
+            let msg = err.to_string();
+            crate::logger::error(&format!("Watcher start failed: {msg}"));
+            return Err(msg);
+        }
+    };
     *guard = Some(watcher);
+    crate::logger::info(&format!("Watcher active on {active_count} root(s)"));
 
     let db_thread = db_path.to_path_buf();
     let sup_thread = suppression.clone();
@@ -579,7 +587,13 @@ pub(crate) fn process_watched_entry(
     let rule = match engine::rules::match_rule(&db, matching_root.id, entry_path, size_bytes) {
         Ok(Some(r)) => r,
         Ok(None) => return None,
-        Err(err) => return Some(format!("Watcher rule check failed: {err}")),
+        Err(err) => {
+            crate::logger::error(&format!(
+                "Watcher rule check failed for {}: {err}",
+                entry_path.display()
+            ));
+            return Some(format!("Watcher rule check failed: {err}"));
+        }
     };
 
     suppression.suppress(entry_path);
@@ -588,16 +602,30 @@ pub(crate) fn process_watched_entry(
     }
 
     match engine::rules::apply_rule(&db, entry_path, &rule) {
-        Ok(tx_id) => Some(format!(
-            "Auto-sorted {} via \"{}\" (tx #{tx_id}).",
-            entry_path.display(),
-            rule.name
-        )),
-        Err(err) => Some(format!(
-            "Auto-sort failed for {} ({}): {err}",
-            entry_path.display(),
-            rule.name
-        )),
+        Ok(tx_id) => {
+            crate::logger::info(&format!(
+                "Watcher auto-sorted {} via \"{}\" (tx #{tx_id})",
+                entry_path.display(),
+                rule.name
+            ));
+            Some(format!(
+                "Auto-sorted {} via \"{}\" (tx #{tx_id}).",
+                entry_path.display(),
+                rule.name
+            ))
+        }
+        Err(err) => {
+            crate::logger::error(&format!(
+                "Watcher auto-sort failed for {} ({}): {err}",
+                entry_path.display(),
+                rule.name
+            ));
+            Some(format!(
+                "Auto-sort failed for {} ({}): {err}",
+                entry_path.display(),
+                rule.name
+            ))
+        }
     }
 }
 
