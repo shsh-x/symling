@@ -1,0 +1,250 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TitleBar } from "titlebar.slint";
+import { FluentButton, FluentCheckBox } from "fluent_controls.slint";
+
+export { Theme }
+
+export component SetupInstallerWindow inherits Window {
+    title: "Symling";
+    no-frame: true;
+    background: transparent;
+    width: 420px;
+    height: root.show-details ? 420px : (root.program-files-warning ? 292px : 260px);
+
+    // Win11 TitleBar / DWM hook state
+    in-out property <bool> is-maximized: false;
+    in-out property <bool> is-active: true;
+    in-out property <bool> titlebar-min-hover: false;
+    in-out property <bool> titlebar-min-pressed: false;
+    in-out property <bool> titlebar-max-hover: false;
+    in-out property <bool> titlebar-max-pressed: false;
+    in-out property <bool> titlebar-close-hover: false;
+    in-out property <bool> titlebar-close-pressed: false;
+
+    // Installer state
+    in-out property <string> app-version: "0.1.0";
+    in-out property <string> parent-dir: "";
+    in-out property <string> resolved-install-dir: "";
+    in-out property <bool> program-files-warning: false;
+    in-out property <bool> existing-install-detected: false;
+    in-out property <bool> create-desktop-shortcut: false;
+    in-out property <bool> launch-after-install: true;
+    in-out property <bool> show-details: false;
+    in-out property <bool> is-installing: false;
+    in-out property <bool> is-installed: false;
+    in-out property <string> status-text: "";
+    in-out property <bool> status-is-error: false;
+    in-out property <string> log-text: "";
+
+    callback request-drag();
+    callback request-minimize();
+    callback request-toggle-maximize();
+    callback request-close();
+
+    callback parent-dir-edited(string);
+    callback browse-parent-dir();
+    callback install-requested();
+    callback toggle-details-requested(bool);
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.mica-bg;
+        border-width: 1px;
+        border-color: Theme.window-border;
+
+        VerticalLayout {
+            padding: 0px;
+            spacing: 0px;
+
+            TitleBar {
+                is-maximized: root.is-maximized;
+                is-active: root.is-active;
+                min-hover: root.titlebar-min-hover;
+                min-pressed: root.titlebar-min-pressed;
+                max-hover: root.titlebar-max-hover;
+                max-pressed: root.titlebar-max-pressed;
+                close-hover: root.titlebar-close-hover;
+                close-pressed: root.titlebar-close-pressed;
+                start-drag => { root.request-drag(); }
+                minimize => { root.request-minimize(); }
+                toggle-maximize => { root.request-toggle-maximize(); }
+                close => { root.request-close(); }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.content-bg;
+                border-width: 1px;
+                border-color: Theme.content-border;
+
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    spacing: 8px;
+
+                    // Header row
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: space-between;
+
+                        Text {
+                            text: root.existing-install-detected ? "Update Symling" : "Install Symling";
+                            font-family: Theme.font-display;
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "v" + root.app-version;
+                            font-family: Theme.font-text;
+                            font-size: 11px;
+                            color: Theme.text-tertiary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Parent install directory input
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        Text {
+                            text: "Install location (parent folder)";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            LineEdit {
+                                height: 32px;
+                                horizontal-stretch: 1;
+                                text <=> root.parent-dir;
+                                enabled: !root.is-installing && !root.is-installed;
+                                placeholder-text: "Select parent folder";
+                                edited(val) => { root.parent-dir-edited(val); }
+                            }
+
+                            FluentButton {
+                                text: "Browse...";
+                                enabled: !root.is-installing && !root.is-installed;
+                                clicked => { root.browse-parent-dir(); }
+                            }
+                        }
+
+                        Text {
+                            text: "Will be installed to: " + root.resolved-install-dir;
+                            font-family: Theme.font-text;
+                            font-size: 11px;
+                            color: Theme.text-tertiary;
+                            overflow: elide;
+                        }
+                    }
+
+                    // Program Files inline warning
+                    if root.program-files-warning: Text {
+                        text: "Installing into Program Files stores data in this folder and will require Administrator privileges on every launch.";
+                        font-family: Theme.font-text;
+                        font-size: 11px;
+                        color: Theme.is-dark ? #ffb900 : #9d5d00;
+                        wrap: word-wrap;
+                    }
+
+                    // Checkboxes
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        FluentCheckBox {
+                            text: "Create Desktop shortcut";
+                            checked <=> root.create-desktop-shortcut;
+                            enabled: !root.is-installing && !root.is-installed;
+                        }
+
+                        FluentCheckBox {
+                            text: "Launch Symling after install";
+                            checked <=> root.launch-after-install;
+                            enabled: !root.is-installing;
+                        }
+                    }
+
+                    // Bottom action bar: Show details + status + Install/Close
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: space-between;
+
+                        FluentButton {
+                            text: root.show-details ? "Hide details" : "Show details";
+                            clicked => {
+                                root.show-details = !root.show-details;
+                                root.toggle-details-requested(root.show-details);
+                            }
+                        }
+
+                        if root.status-text != "": Text {
+                            horizontal-stretch: 1;
+                            text: root.status-text;
+                            font-family: Theme.font-text;
+                            font-size: 11px;
+                            color: root.status-is-error
+                                ? (Theme.is-dark ? #ff99a4 : #c42b1c)
+                                : Theme.text-secondary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        if root.status-text == "": Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        FluentButton {
+                            primary: true;
+                            text: root.is-installed ? "Close" : (root.is-installing ? "Installing..." : "Install");
+                            enabled: !root.is-installing && root.parent-dir != "";
+                            clicked => {
+                                if root.is-installed {
+                                    root.request-close();
+                                } else {
+                                    root.install-requested();
+                                }
+                            }
+                        }
+                    }
+
+                    // Expandable live action log drawer
+                    if root.show-details: Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 120px;
+                        border-radius: Theme.radius-control;
+                        background: Theme.card-bg;
+                        border-width: 1px;
+                        border-color: Theme.card-border;
+
+                        ScrollView {
+                            width: 100%;
+                            height: 100%;
+
+                            VerticalLayout {
+                                padding: 8px;
+
+                                Text {
+                                    text: root.log-text != "" ? root.log-text : "Ready to install Symling.";
+                                    font-family: "Consolas";
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

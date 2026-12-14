@@ -136,7 +136,7 @@ Goal: Deliver a cohesive WinUI 3 installer, portable exe-adjacent DB storage, Wi
 - [x] **5.1 Portable Storage (`symling.db` next to `.exe`) & Windows Startup Wiring**
   - Always store `symling.db` next to `symling.exe` (`<exe_dir>\symling.db`) by default (with one-time migration from `%LOCALAPPDATA%\Symling\symling.db` if present) and clean up `<exe_path>.old` on every startup
   - Wire `Launch on startup` (`HKCU\...\Run` + `--minimized` support) so Windows Task Manager Startup Apps can toggle it natively
-- [ ] **5.2 Custom WinUI 3 Installer (`symling-setup.exe`)**
+- [x] **5.2 Custom WinUI 3 Installer (`symling-setup.exe`)**
   - Compact, narrow Mica/Fluent installer window (`~420x260`) with expandable bottom log drawer (`Show details`), parent install path (installs into `<parent>\Symling`, warns if `Program Files` is chosen that Admin rights will be needed on every launch), embedded compressed payload, Start Menu/Desktop shortcut, and `HKCU\...\Uninstall\Symling` + `InstallLocation` registration
 - [ ] **5.3 Seamless Startup Auto-Updater & jsDelivr Mirror**
   - `Settings` controls: `Auto-update` toggle (can be turned completely off), `Use jsDelivr CDN mirror` toggle, **`Check for updates`** button, and version display

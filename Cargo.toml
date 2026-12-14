@@ -3,6 +3,14 @@ name = "symling"
 version = "0.1.0"
 edition = "2021"
 
+[[bin]]
+name = "symling"
+path = "src/main.rs"
+
+[[bin]]
+name = "symling-setup"
+path = "src/bin/installer.rs"
+
 [dependencies]
 slint = { version = "1.9", default-features = false, features = [
     "backend-winit",
