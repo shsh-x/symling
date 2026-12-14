@@ -38,7 +38,7 @@ Windows 11 utility for optimizing `AppData` and user folders via NTFS Junctions/
 1. After changing `db/`, `fs/`, `engine/`, or `watcher/`: run `cargo test` (use `tempfile` for all FS tests; NEVER touch real user `AppData` in tests).
 2. After changing UI or `main.rs`: run `cargo check` (and `cargo build` if `symling.exe` is not running).
 3. Never claim tests or builds pass without running them after your final edit.
-4. Update `docs/PROGRESS.md` when completing a task.
+4. Update `docs/ROADMAP.md` when completing a task.
 5. Keep `docs/SCHEMA.sql` as the single source of truth for SQLite tables.
 6. Put unit tests in separate `tests.rs` files (`#[cfg(test)] mod tests;`) so implementation files stay concise (~150-250 lines).
 7. Write all code, comments, UI labels, and error messages strictly in English.

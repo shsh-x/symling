@@ -1,4 +1,6 @@
-# Symling — Development Progress
+# Symling — Project Roadmap
+
+> **Feature Freeze for v1.0.0:** Phases 0–4.5 are complete. Do not add new app features until Phase 5 (packaging, updater, CI/CD, and v1.0.0 release) is shipped. New feature ideas go into **Post-1.0 Backlog**.
 
 ## Phase 0: Window & Shell Base (Done)
 - [x] Win11 Mica backdrop + custom titlebar + CBT hook (`src/win11.rs`, `ui/titlebar.slint`)
@@ -118,7 +120,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
   - Two-step `Configure rules` modal (`+ New rule` / `Edit` -> builder screen with `<- Back`, size operators `>`, `>=`, `<`, `<=` and units `KB`/`MB`/`GB`, inline hints)
   - Hybrid delayed (~450ms) tooltips: mandatory (`Locked`, `↳ target`, truncated text `preferred-width > width`) vs toggleable educational hints in `Settings`
   - 3-step first-run Setup Wizard (Theme -> Default Storage Root -> Starter folders `Scan & Start`)
-- [ ] **4.5 Pre-Release Bugfixes: Enabled-Only Scan, External Link Whitelisting & Tooltip Glyph**
+- [x] **4.5 Pre-Release Bugfixes: Enabled-Only Scan, External Link Whitelisting & Tooltip Glyph**
   - `Scan` in `Symlinks` skips disabled `watch_roots` (`enabled == false`)
   - Distinguish Symling-managed links vs external/Windows links (`is_managed_link`): external links allow direct **`Whitelist`** without `Restore`, while Symling-managed links keep **`Restore & Whitelist`**; skip/hide unreadable Windows legacy system junctions (`HIDDEN | SYSTEM | REPARSE_POINT`)
   - Replace missing-glyph `↳` in `Symlinks` tooltips with `->` / `Target:`
@@ -131,7 +133,7 @@ Goal: Slice oversized UI glue, add selective undo, tooltips, extended settings, 
 ## Phase 5: Release Packaging, Portable Data & Auto-Updater
 Goal: Deliver a cohesive WinUI 3 installer, portable exe-adjacent DB storage, Windows startup integration, and a fast optional auto-updater with jsDelivr fallback.
 
-- [ ] **5.1 Portable Storage (`symling.db` next to `.exe`) & Windows Startup Wiring**
+- [x] **5.1 Portable Storage (`symling.db` next to `.exe`) & Windows Startup Wiring**
   - Always store `symling.db` next to `symling.exe` (`<exe_dir>\symling.db`) by default (with one-time migration from `%LOCALAPPDATA%\Symling\symling.db` if present) and clean up `<exe_path>.old` on every startup
   - Wire `Launch on startup` (`HKCU\...\Run` + `--minimized` support) so Windows Task Manager Startup Apps can toggle it natively
 - [ ] **5.2 Custom WinUI 3 Installer (`symling-setup.exe`)**
@@ -141,3 +143,11 @@ Goal: Deliver a cohesive WinUI 3 installer, portable exe-adjacent DB storage, Wi
   - Fast `latest.json` check with SHA-256 verification, self-replace via `.exe` -> `.exe.old` rename, and changelog prompt modal for `significant: true` releases
 - [ ] **5.4 Pre-1.0.0 Default AppData Whitelist**
   - Seed safe built-in Windows/system `AppData` whitelist defaults on fresh DB initialization (`Microsoft`, `Packages`, `ConnectedDevicesPlatform`, `Comms`, `Temp`, etc.) without overwriting user edits
+- [ ] **5.5 GitHub CI/CD, Auto-Close PRs & Release Pipeline**
+  - `.github/workflows/ci.yml` (`cargo test` + `cargo check`), `.github/workflows/close-prs.yml` (politely auto-close PRs, direct users to Issues), `.github/ISSUE_TEMPLATE/` (`bug_report.yml`, `feature_request.yml`), and `.github/workflows/release.yml` (builds `symling.exe`, `symling-win64.zip`, `symling-setup.exe`, publishes GitHub Release, pushes `latest.json` + zip to `dist` branch/tag for jsDelivr)
+
+---
+
+## Post-1.0 Backlog (v1.1+)
+- **Relocate Target:** context menu action on a `Linked` folder to move its physical target to another subfolder/drive and update the junction atomically.
+- **Dual Explorer Reveal:** split `Reveal in Explorer` on linked folders into `Open Link Location` (source junction path) and `Open Target Folder` (physical destination contents).

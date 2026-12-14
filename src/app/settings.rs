@@ -1,4 +1,6 @@
-use super::helpers::{open_db_or, parse_bool_setting, sync_dwm_theme, sync_system_accent};
+use super::helpers::{
+    open_db_or, parse_bool_setting, sync_dwm_theme, sync_startup_registry, sync_system_accent,
+};
 use super::installer::set_installer_watch_paths_model;
 use super::picker::pick_folder_native as pick_folder_with_title;
 use crate::db::Db;
@@ -262,12 +264,20 @@ pub(crate) fn bind_settings_callbacks(ui: &AppWindow, db_path: &Path) {
     ui.on_toggle_launch_on_startup(move |enabled| {
         let Some(ui) = ui_weak.upgrade() else { return };
         let val = if enabled { "true" } else { "false" };
+        let start_min = enabled && ui.get_settings_start_minimized();
         if let Ok(db) = Db::open(&db_p) {
             let _ = db.set_setting("launch_on_startup", val);
             if !enabled {
                 let _ = db.set_setting("start_minimized", "false");
                 ui.set_settings_start_minimized(false);
             }
+        }
+        if let Err(err) = sync_startup_registry(enabled, start_min) {
+            crate::logger::warn(&format!("Failed to update Windows startup entry: {err}"));
+            ui.set_settings_status_message(
+                format!("Saved setting, but registry update failed: {err}").into(),
+            );
+            return;
         }
         ui.set_settings_status_message(
             if enabled {
@@ -291,6 +301,14 @@ pub(crate) fn bind_settings_callbacks(ui: &AppWindow, db_path: &Path) {
             "Start minimized enabled.",
             "Start minimized disabled.",
         );
+        if ui.get_settings_launch_on_startup() {
+            if let Err(err) = sync_startup_registry(true, enabled) {
+                crate::logger::warn(&format!("Failed to update Windows startup entry: {err}"));
+                ui.set_settings_status_message(
+                    format!("Saved setting, but registry update failed: {err}").into(),
+                );
+            }
+        }
     });
 
     let ui_weak = ui.as_weak();

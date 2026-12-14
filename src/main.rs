@@ -16,8 +16,21 @@ use std::rc::Rc;
 
 slint::include_modules!();
 
+fn cleanup_old_exe() {
+    if let Ok(exe_path) = std::env::current_exe() {
+        let mut old_os = exe_path.into_os_string();
+        old_os.push(".old");
+        let old_path = std::path::PathBuf::from(old_os);
+        if old_path.exists() {
+            let _ = std::fs::remove_file(&old_path);
+        }
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    cleanup_old_exe();
     let is_demo = std::env::args().any(|a| a == "--demo");
+    let is_minimized = std::env::args().any(|a| a == "--minimized");
     let ui = AppWindow::new()?;
     let is_dark = ui.global::<Theme>().get_is_dark();
 
@@ -162,6 +175,13 @@ fn main() -> Result<(), slint::PlatformError> {
             let _ = ui.hide();
         }
     });
+
+    ui.show()?;
+    if is_minimized {
+        ui.window().with_winit_window(|winit_win| {
+            winit_win.set_minimized(true);
+        });
+    }
 
     ui.run()
 }
